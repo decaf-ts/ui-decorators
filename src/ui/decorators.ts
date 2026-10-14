@@ -393,7 +393,7 @@ export function uichild(
  * should be rendered. It requires the class to be decorated with @uilistmodel.
  *
  * @param {string} [propName] The name of the property to pass to the list component (defaults to the property key)
- * @param {Record<string, any>} [props] Additional properties to pass to the list container
+ * @param {Record<string, any> | UIFunctionLike} [props] Additional properties to pass to the list container, or a value parser function
  * @return {Function} A property decorator function
  *
  * @function uilistprop
@@ -420,6 +420,14 @@ export function uichild(
  *   completed: boolean;
  * }
  *
+ * @example
+ * // Provide a value parser directly
+ * class Event {
+ *   @attribute()
+ *   @uilistprop('info', (instance, propName, value) => String(value).split(' ')[0])
+ *   createdAt: Date;
+ * }
+ *
  * @mermaid
  * sequenceDiagram
  *   participant Model
@@ -437,12 +445,13 @@ export function uichild(
  */
 export function uilistprop(
   propName: string | undefined = undefined,
-  props?: Record<string, any>
+  props?: Record<string, any> | UIFunctionLike
 ) {
   return (target: any, propertyKey?: any) => {
     const metadata: Partial<UIListPropMetadata> = {
       name: propName || propertyKey,
-      props: props || {},
+      props:
+        typeof props === "function" ? { valueParserFn: props } : props || {},
     };
     propMetadata(getUIAttributeKey(propertyKey, UIKeys.UILISTPROP), metadata)(
       target,
