@@ -25,6 +25,17 @@
         "default": "./lib/cjs/user-requests/index.cjs"
       },
       "default": "./lib/esm/user-requests/index.js"
+    },
+    "./plugin": {
+      "import": {
+        "types": "./lib/types/plugin/index.d.mts",
+        "default": "./lib/esm/plugin/index.js"
+      },
+      "require": {
+        "types": "./lib/types/plugin/index.d.cts",
+        "default": "./lib/cjs/plugin/index.cjs"
+      },
+      "default": "./lib/esm/plugin/index.js"
     }
   },
   "types": "./lib/types/index.d.mts",
