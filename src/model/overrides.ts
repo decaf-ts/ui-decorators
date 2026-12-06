@@ -12,11 +12,16 @@ import { RenderingEngine } from "../ui/Rendering";
 import { Constructor, DecorationKeys, Metadata } from "@decaf-ts/decoration";
 import {
   CrudOperationKeys,
+  evaluateVisibility,
   getUIAttributeKey,
+  getVisibilityGates,
+  hasLegacyHidden,
+  isFeatureFlagGate,
   RenderingError,
   UIElementMetadata,
   UIKeys,
   UIModelMetadata,
+  UIVisibilityContext,
 } from "../ui/index";
 import "./model";
 import { NotFoundError } from "@decaf-ts/db-decorators";
@@ -101,7 +106,12 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   model: Constructor<M>,
   prop: string
 ): boolean {
-  return !!Metadata.get(model, getUIAttributeKey(prop, UIKeys.HIDDEN));
+  return (
+    hasLegacyHidden(model, prop) ||
+    getVisibilityGates(model, prop).some(
+      (gate) => gate.kind === "hide" && !isFeatureFlagGate(gate)
+    )
+  );
 };
 
 (Model as any).uiIsHiddenOn = function <M extends Model>(
@@ -109,10 +119,25 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   prop: string,
   op?: CrudOperationKeys
 ): CrudOperationKeys[] | boolean {
-  const meta = Metadata.get(model, getUIAttributeKey(prop, UIKeys.HIDDEN));
-  if (!meta) return false;
-  if (!op) return meta as CrudOperationKeys[];
-  return (meta as CrudOperationKeys[]).includes(op);
+  const legacy = Metadata.get(
+    model,
+    getUIAttributeKey(prop, UIKeys.HIDDEN)
+  ) as CrudOperationKeys[] | undefined;
+  const gates = getVisibilityGates(model, prop);
+  if (!op) {
+    if (legacy) return legacy;
+    if (!gates.length) return false;
+    return gates.some(
+      (gate) => gate.kind === "hide" && !isFeatureFlagGate(gate)
+    );
+  }
+  const context: UIVisibilityContext = {
+    target: model,
+    property: prop,
+    operation: op,
+    namespaces: new Set<string>(),
+  };
+  return !evaluateVisibility(model, prop, context);
 };
 
 (Model as any).uiTypeOf = function <M extends Model>(

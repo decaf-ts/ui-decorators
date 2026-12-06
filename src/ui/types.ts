@@ -39,6 +39,8 @@ export interface FieldDefinition<T = void> {
   item?: UIListItemElementMetadata;
   col?: number | string[];
   row?: number | string[];
+  renderSatisfied?: boolean;
+  hideSatisfied?: boolean;
 }
 
 /**
@@ -143,6 +145,32 @@ export type CrudOperationKeys =
   | OperationKeys.READ
   | OperationKeys.UPDATE
   | OperationKeys.DELETE;
+
+export interface UIVisibilityContext {
+  target: object;
+  property?: string;
+  operation?: CrudOperationKeys;
+  namespace?: string;
+  namespaces: ReadonlySet<string>;
+  globalProps?: Record<string, unknown>;
+  evaluateFlag?: (key: string, defaultValue?: boolean) => boolean;
+}
+
+export type UIVisibilityPredicate = (context: UIVisibilityContext) => boolean;
+
+export type UIVisibilityGateKind = "show" | "hide";
+
+export interface UIVisibilityResolution {
+  renderSatisfied: boolean;
+  hideSatisfied: boolean;
+  visible: boolean;
+}
+
+export interface UIVisibilityGate {
+  id: string;
+  kind: UIVisibilityGateKind;
+  predicate: UIVisibilityPredicate;
+}
 
 /**
  * @typedef UIListPropMetadata

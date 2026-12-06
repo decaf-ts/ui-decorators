@@ -19,9 +19,17 @@ import {
   UIModelMetadata,
   UIPropMetadata,
   IPagedComponentProperties,
+  UIVisibilityContext,
+  UIVisibilityResolution,
 } from "./types";
 import { RenderingError } from "./errors";
 import { formatByType, generateUIModelID } from "./utils";
+import {
+  evaluateVisibility,
+  hasLegacyHidden,
+  PROPERTY_VISIBILITY_GATES_KEY,
+  resolveTargetVisibility,
+} from "./visibility";
 import { Constructor, Metadata } from "@decaf-ts/decoration";
 import {
   Model,
@@ -271,6 +279,52 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     return key === UIKeys.REQUIRED ? true : value[key];
   }
 
+  protected visibilityContext(
+    target: object,
+    globalProps: Record<string, unknown>
+  ): UIVisibilityContext {
+    const namespaces = new Set<string>(
+      [
+        ...(Array.isArray(globalProps?.namespaces)
+          ? (globalProps.namespaces as string[])
+          : []),
+        ...(typeof globalProps?.namespace === "string"
+          ? [globalProps.namespace as string]
+          : []),
+      ].filter(Boolean) as string[]
+    );
+    return {
+      target,
+      operation: globalProps?.operation as CrudOperationKeys | undefined,
+      namespace:
+        typeof globalProps?.namespace === "string"
+          ? (globalProps.namespace as string)
+          : undefined,
+      namespaces,
+      globalProps,
+      evaluateFlag:
+        typeof globalProps?.evaluateFlag === "function"
+          ? (globalProps.evaluateFlag as UIVisibilityContext["evaluateFlag"])
+          : undefined,
+    };
+  }
+
+  protected isVisible(
+    target: object,
+    property: string | undefined,
+    context: UIVisibilityContext
+  ): boolean {
+    return evaluateVisibility(target, property, context);
+  }
+
+  protected resolveVisibility(
+    target: object,
+    property: string | undefined,
+    context: UIVisibilityContext
+  ): UIVisibilityResolution {
+    return resolveTargetVisibility(target, property, context);
+  }
+
   /**
    * @description Converts a model to a field definition.
    * @summary Processes a model instance, extracting UI-related metadata and validation rules to create a field definition.
@@ -324,6 +378,28 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     );
     const { tag, props, item, handlers } = classDecorator;
 
+    const visibilityContext = this.visibilityContext(
+      model.constructor as object,
+      globalProps
+    );
+
+    const classVisibility = this.resolveVisibility(
+      model.constructor as object,
+      undefined,
+      visibilityContext
+    );
+
+    if (!classVisibility.renderSatisfied) {
+      return {
+        tag,
+        props: Object.assign({}, props, globalProps, {
+          handlers: handlers || {},
+        }) as T & FieldProperties,
+        renderSatisfied: false,
+        hideSatisfied: classVisibility.hideSatisfied,
+      } as FieldDefinition<T>;
+    }
+
     const uiDecorators = Model.uiPropertiesOf(
       model.constructor as Constructor<M>
     ) as (keyof M)[];
@@ -372,9 +448,9 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
         //   throw new RenderingError(
         //     `Only one type of decoration is allowed. Please choose between @uiprop, @uichild or @uielement`
         //   );
-        const hasHideOnDecorator = Model.uiIsHidden(
+        const hasHideOnDecorator = hasLegacyHidden(
           model.constructor as Constructor<M>,
-          key
+          key as string
         );
         if (hasHideOnDecorator) {
           const hasUiElementDecorator = Model.uiElementOf(
@@ -386,6 +462,15 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
               `@uielement no found in "${key as string}". It is required to use hiddenOn decorator.`
             );
         }
+        const fieldVisibility = this.resolveVisibility(
+          model.constructor as object,
+          key as string,
+          visibilityContext
+        );
+        if (!fieldVisibility.renderSatisfied) {
+          continue;
+        }
+        const hideDenied = !fieldVisibility.hideSatisfied;
         const sorted = Object.entries(decs)
           .map(([k, v]) => ({
             key: k,
@@ -436,6 +521,18 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                 Clazz = new (Model.get(clazzName) as ModelConstructor<Model>)();
               }
 
+              const childInstance = submodel || Clazz;
+              const childConstructor = childInstance?.constructor;
+              if (
+                childConstructor &&
+                !this.resolveVisibility(childConstructor as object, undefined, {
+                  ...visibilityContext,
+                  target: childConstructor as object,
+                }).renderSatisfied
+              ) {
+                return;
+              }
+
               children = children || [];
               const childrenGlobalProps = Object.assign(
                 {},
@@ -461,6 +558,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                   childDefinition.props,
                   inheritProps.props || {}
                 );
+              if (hideDenied) childDefinition.props.hidden = true;
               children.push(
                 childDefinition as FieldDefinition<Record<string, any>>
               );
@@ -498,6 +596,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
             case UIKeys.ORDER:
             case UIKeys.UILAYOUTPROP:
             case UIKeys.ELEMENT: {
+              if (dec.key === UIKeys.HIDDEN && hideDenied) break;
               children = children || [];
               const uiProps: UIElementMetadata = dec.props as UIElementMetadata;
               const visibilityProps =
@@ -574,6 +673,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                   model[key as keyof M],
                   childDefinition.props[UIKeys.FORMAT]
                 );
+                if (hideDenied) childDefinition.props.hidden = true;
                 children.push(childDefinition);
               } else {
               const child = children.find(
@@ -609,6 +709,9 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
               }
               break;
             }
+            case UIKeys.RENDER_IF:
+            case PROPERTY_VISIBILITY_GATES_KEY:
+              break;
             default:
               throw new RenderingError(`Invalid key: ${dec.key}`);
           }
@@ -620,42 +723,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       handlers: handlers || {},
     });
 
-    const currentNamespaces = new Set(
-      [
-        ...(Array.isArray(globalProps?.namespaces)
-          ? (globalProps.namespaces as string[])
-          : []),
-        ...(typeof globalProps?.namespace === "string"
-          ? [globalProps.namespace as string]
-          : []),
-      ].filter(Boolean)
-    );
-    const operation = globalProps?.operation;
-    children = this.sortChildrenByOrder(children).filter((item) => {
-      const hiddenOn = (item?.props?.hidden as CrudOperationKeys[]) || [];
-      if (
-        hiddenOn.length > 0 &&
-        hiddenOn.includes(operation as CrudOperationKeys)
-      ) {
-        return false;
-      }
-
-      const hideFor = (item?.props?.hideFor as string[]) || [];
-      const showFor = (item?.props?.showFor as string[]) || [];
-      if (
-        hideFor.length > 0 &&
-        [...currentNamespaces].some((namespace) => hideFor.includes(namespace))
-      ) {
-        return false;
-      }
-      if (
-        showFor.length > 0 &&
-        ![...currentNamespaces].some((namespace) => showFor.includes(namespace))
-      ) {
-        return false;
-      }
-      return true;
-    });
+    children = this.sortChildrenByOrder(children);
     const result: FieldDefinition<T> = {
       tag: tag,
       item: childProps as UIListItemElementMetadata,
@@ -663,7 +731,13 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       children: children?.length
         ? (children as FieldDefinition<any>[])
         : undefined,
+      renderSatisfied: classVisibility.renderSatisfied,
+      hideSatisfied: classVisibility.hideSatisfied,
     };
+
+    if (!classVisibility.hideSatisfied) {
+      (result.props as FieldProperties).hidden = true;
+    }
 
     if (generateId) result.rendererId = generateUIModelID(model);
     return result;

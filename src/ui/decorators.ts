@@ -10,9 +10,52 @@ import {
   UILayoutPropMetadata,
   UIListPropMetadata,
   UIPropMetadata,
+  UIVisibilityGateKind,
+  UIVisibilityPredicate,
 } from "./types";
 import { OperationKeys } from "@decaf-ts/db-decorators";
 import { getUIAttributeKey } from "./utils";
+import { appendVisibilityGate } from "./visibility";
+
+let anonymousVisibilityGateId = 0;
+
+function visibilityGateIds(
+  predicates: UIVisibilityPredicate[],
+  id?: string
+): string[] {
+  return predicates.map((predicate, index) => {
+    const base =
+      id ?? (predicate.name || `visible-if:${++anonymousVisibilityGateId}`);
+    return predicates.length === 1 ? base : `${base}:${index}`;
+  });
+}
+
+function writeLegacyVisibility(
+  target: any,
+  propertyKey: string | symbol | undefined,
+  key: string,
+  value: unknown
+) {
+  if (typeof propertyKey === "undefined") return;
+  propMetadata(getUIAttributeKey(propertyKey.toString(), key), value)(
+    target,
+    propertyKey
+  );
+}
+
+export function visibleIf(
+  predicate: UIVisibilityPredicate | UIVisibilityPredicate[],
+  options: { id?: string; kind?: UIVisibilityGateKind } = {}
+) {
+  const predicates = Array.isArray(predicate) ? predicate : [predicate];
+  const kind = options.kind ?? "show";
+  const ids = visibilityGateIds(predicates, options.id);
+  return function visibleIf(target: any, propertyKey?: string | symbol) {
+    predicates.forEach((predicateFn, index) => {
+      appendVisibilityGate(target, ids[index], kind, predicateFn, propertyKey);
+    });
+  };
+}
 
 /**
  * @description Decorator that hides a property during specific CRUD operations
@@ -50,11 +93,12 @@ import { getUIAttributeKey } from "./utils";
  *   RenderingEngine->>UI: Render or hide based on current operation
  */
 export function hideOn(...operations: CrudOperationKeys[]) {
-  return function hideOn(object: any, propertyKey?: any) {
-    return propMetadata(
-      getUIAttributeKey(propertyKey, UIKeys.HIDDEN),
-      operations
-    )(object, propertyKey);
+  return function hideOn(target: any, propertyKey?: string | symbol) {
+    visibleIf(
+      ({ operation }) => !operation || !operations.includes(operation),
+      { id: `hideOn:${operations.join(",")}`, kind: "hide" }
+    )(target, propertyKey);
+    writeLegacyVisibility(target, propertyKey, UIKeys.HIDDEN, operations);
   };
 }
 
@@ -63,11 +107,13 @@ export function hideOn(...operations: CrudOperationKeys[]) {
  * @summary Controls property visibility based on namespace membership.
  */
 export function hideFor(...namespaces: string[]) {
-  return function hideFor(object: any, propertyKey?: any) {
-    return propMetadata(
-      getUIAttributeKey(propertyKey, UIKeys.HIDE_FOR),
-      namespaces
-    )(object, propertyKey);
+  return function hideFor(target: any, propertyKey?: string | symbol) {
+    visibleIf(
+      ({ namespaces: active }) =>
+        !namespaces.some((namespace) => active.has(namespace)),
+      { id: `hideFor:${namespaces.join(",")}`, kind: "hide" }
+    )(target, propertyKey);
+    writeLegacyVisibility(target, propertyKey, UIKeys.HIDE_FOR, namespaces);
   };
 }
 
@@ -76,11 +122,17 @@ export function hideFor(...namespaces: string[]) {
  * @summary Namespace-aware counterpart to `hideFor`.
  */
 export function showFor(...namespaces: string[]) {
-  return function showFor(object: any, propertyKey?: any) {
-    return propMetadata(
-      getUIAttributeKey(propertyKey, UIKeys.SHOW_FOR),
-      namespaces
-    )(object, propertyKey);
+  return function showFor(target: any, propertyKey?: string | symbol) {
+    const predicate: UIVisibilityPredicate = namespaces.length
+      ? ({ namespaces: active }) =>
+          namespaces.some((namespace) => active.has(namespace))
+      : () => true;
+    visibleIf(predicate, {
+      id: namespaces.length ? `showFor:${namespaces.join(",")}` : "showFor:empty",
+      kind: "show",
+    })(target, propertyKey);
+    if (namespaces.length)
+      writeLegacyVisibility(target, propertyKey, UIKeys.SHOW_FOR, namespaces);
   };
 }
 

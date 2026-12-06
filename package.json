@@ -122,10 +122,10 @@
   },
   "dependencies": {
     "@decaf-ts/core": "^1.0.0",
-    "@decaf-ts/db-decorators": "^0.21.0",
-    "@decaf-ts/decoration": "^0.20.2",
-    "@decaf-ts/decorator-validation": "^1.26.0",
-    "@decaf-ts/logging": "^0.30.3"
+    "@decaf-ts/db-decorators": "^1.0.0",
+    "@decaf-ts/decoration": "^1.0.0",
+    "@decaf-ts/decorator-validation": "^1.26.1",
+    "@decaf-ts/logging": "^1.0.0"
   },
   "main": "./lib/cjs/index.cjs",
   "module": "./lib/esm/index.js",
@@ -158,6 +158,13 @@
       "glob": "^14.0.7",
       "minimatch": "^11.0.10"
     },
-    "js-yaml": "^5.4.1"
+    "js-yaml": "^5.4.1",
+    "@decaf-ts/core": "$@decaf-ts/core",
+    "@decaf-ts/db-decorators": "$@decaf-ts/db-decorators",
+    "@decaf-ts/decoration": "$@decaf-ts/decoration",
+    "@decaf-ts/decorator-validation": "$@decaf-ts/decorator-validation",
+    "@decaf-ts/logging": "$@decaf-ts/logging",
+    "@decaf-ts/for-testing": "$@decaf-ts/for-testing",
+    "@decaf-ts/utils": "$@decaf-ts/utils"
   }
 }

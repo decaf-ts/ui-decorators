@@ -465,6 +465,12 @@ describe("Rendering Engine", () => {
       operation: "read",
       namespaces: ["tenant:beta"],
     });
-    expect(betaDef.children).toBeUndefined();
+    expect(betaDef.children?.map((child) => child.props?.name)).toEqual([
+      "hiddenForBeta",
+    ]);
+    const hiddenForBeta = betaDef.children?.find(
+      (child) => child.props?.name === "hiddenForBeta"
+    );
+    expect(hiddenForBeta?.props.hidden).toBe(true);
   });
 });

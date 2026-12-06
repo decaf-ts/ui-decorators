@@ -7,6 +7,7 @@ export * from "./errors";
 export * from "./Rendering";
 export * from "./types";
 export * from "./utils";
+export * from "./visibility";
 export * from "./UIValidator";
 export * from "./DecafComponent";
 export * from "./DecafEventHandler";
