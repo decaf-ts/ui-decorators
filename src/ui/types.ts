@@ -81,7 +81,28 @@ export interface FieldProperties {
   childOf?: string;
   type: string;
   value: string | number | Date | string[] | number[] | Date[];
+  /**
+   * @description Declarative hidden metadata supplied by the model/decorators.
+   * @summary Canonical `props.hidden` contract (Variant A): this key keeps the
+   * legacy shape authored by the model (`true`/`false`, an operations array
+   * from `@hidden`/`@hideOn`, a string, or a mapper function). The visibility
+   * engine must never rewrite an operations array into a boolean; the resolved
+   * per-render decision lives on {@link FieldProperties.hideSatisfied}.
+   * Consumers that only understand the legacy shape can keep treating an array
+   * as `hidden.includes(operation)` and a boolean as an unconditional flag.
+   */
   hidden?: boolean | CrudOperationKeys[];
+  /**
+   * @description Resolved visibility decision for the current render context.
+   * @summary `false` means the field is hidden for the active operation /
+   * namespace / feature-flag context; `true` (or absent) means it is visible.
+   * This is the authoritative decision produced by the visibility engine and
+   * is mirrored on `FieldDefinition.hideSatisfied`. It is exposed alongside —
+   * not instead of — the legacy `props.hidden` metadata so consumers never need
+   * to infer visibility from a possibly-array-valued `hidden`.
+   * @type {boolean}
+   */
+  hideSatisfied?: boolean;
   /**
    * @description Opts a `hidden: true` field back into form participation.
    * @summary When `false` (the default), a field kept in the render tree with

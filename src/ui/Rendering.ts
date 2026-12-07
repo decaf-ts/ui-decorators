@@ -558,7 +558,12 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                   childDefinition.props,
                   inheritProps.props || {}
                 );
-              if (hideDenied) childDefinition.props.hidden = true;
+              if (hideDenied) {
+                childDefinition.hideSatisfied = false;
+                childDefinition.props.hideSatisfied = false;
+                if (!Array.isArray(childDefinition.props.hidden))
+                  childDefinition.props.hidden = true;
+              }
               children.push(
                 childDefinition as FieldDefinition<Record<string, any>>
               );
@@ -596,7 +601,6 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
             case UIKeys.ORDER:
             case UIKeys.UILAYOUTPROP:
             case UIKeys.ELEMENT: {
-              if (dec.key === UIKeys.HIDDEN && hideDenied) break;
               children = children || [];
               const uiProps: UIElementMetadata = dec.props as UIElementMetadata;
               const visibilityProps =
@@ -673,7 +677,12 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                   model[key as keyof M],
                   childDefinition.props[UIKeys.FORMAT]
                 );
-                if (hideDenied) childDefinition.props.hidden = true;
+                if (hideDenied) {
+                  childDefinition.hideSatisfied = false;
+                  childDefinition.props.hideSatisfied = false;
+                  if (!Array.isArray(childDefinition.props.hidden))
+                    childDefinition.props.hidden = true;
+                }
                 children.push(childDefinition);
               } else {
               const child = children.find(
@@ -736,7 +745,10 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     };
 
     if (!classVisibility.hideSatisfied) {
-      (result.props as FieldProperties).hidden = true;
+      (result.props as FieldProperties).hideSatisfied = false;
+      if (!Array.isArray((result.props as FieldProperties).hidden)) {
+        (result.props as FieldProperties).hidden = true;
+      }
     }
 
     if (generateId) result.rendererId = generateUIModelID(model);

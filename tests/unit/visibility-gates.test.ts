@@ -259,7 +259,14 @@ describe("UI visibility gates", () => {
       const alwaysHidden = def.children?.find(
         (child) => child.props.name === "alwaysHidden"
       );
-      expect(alwaysHidden?.props.hidden).toBe(true);
+      expect(alwaysHidden?.props.hideSatisfied).toBe(false);
+      expect(alwaysHidden?.hideSatisfied).toBe(false);
+      expect(alwaysHidden?.props.hidden).toEqual([
+        OperationKeys.CREATE,
+        OperationKeys.READ,
+        OperationKeys.UPDATE,
+        OperationKeys.DELETE,
+      ]);
     });
 
     it("hideOn keeps the field present but hidden during the requested operation", () => {
@@ -277,7 +284,8 @@ describe("UI visibility gates", () => {
         (child) => child.props.name === "hiddenOnCreate"
       );
       expect(hiddenOnCreate).toBeDefined();
-      expect(hiddenOnCreate?.props.hidden).toBe(true);
+      expect(hiddenOnCreate?.props.hideSatisfied).toBe(false);
+      expect(hiddenOnCreate?.props.hidden).toEqual([OperationKeys.CREATE]);
 
       const read = engine.render(instance, {
         operation: OperationKeys.READ,
@@ -286,7 +294,8 @@ describe("UI visibility gates", () => {
       const visibleOnCreate = read.children?.find(
         (child) => child.props.name === "hiddenOnCreate"
       );
-      expect(visibleOnCreate?.props.hidden).not.toBe(true);
+      expect(visibleOnCreate?.props.hideSatisfied).not.toBe(false);
+      expect(visibleOnCreate?.props.hidden).toEqual([OperationKeys.CREATE]);
     });
 
     it("carries the includeHidden opt-in through global props to hidden fields", () => {
@@ -305,7 +314,8 @@ describe("UI visibility gates", () => {
       const hiddenOnCreate = def.children?.find(
         (child) => child.props.name === "hiddenOnCreate"
       );
-      expect(hiddenOnCreate?.props.hidden).toBe(true);
+      expect(hiddenOnCreate?.props.hideSatisfied).toBe(false);
+      expect(hiddenOnCreate?.props.hidden).toEqual([OperationKeys.CREATE]);
       expect(hiddenOnCreate?.props.includeHidden).toBe(true);
     });
 
@@ -324,6 +334,7 @@ describe("UI visibility gates", () => {
         (child) => child.props.name === "hiddenForBeta"
       );
       expect(hiddenForBeta).toBeDefined();
+      expect(hiddenForBeta?.props.hideSatisfied).toBe(false);
       expect(hiddenForBeta?.props.hidden).toBe(true);
       expect(childNames(beta)).not.toContain("onlyForAlpha");
     });
@@ -462,7 +473,8 @@ describe("UI visibility gates", () => {
       const nameField = fieldHidden.children?.find(
         (child) => child.props.name === "name"
       );
-      expect(nameField?.props.hidden).toBe(true);
+      expect(nameField?.props.hideSatisfied).toBe(false);
+      expect(nameField?.props.hidden).toEqual([OperationKeys.UPDATE]);
 
       const visible = engine.render(
         new CombinedModel({ name: "x", other: "y" }),
@@ -728,7 +740,8 @@ describe("UI visibility gates", () => {
         (child) => child.props.name === "hiddenRequired"
       );
       expect(field).toBeDefined();
-      expect(field?.props.hidden).toBe(true);
+      expect(field?.props.hideSatisfied).toBe(false);
+      expect(field?.props.hidden).toEqual([OperationKeys.CREATE]);
       expect(field?.props.required).toBe(true);
       expect(field?.props.value).toBe("keep");
       expect(childNames(def)).toContain("hiddenRequired");
@@ -859,14 +872,13 @@ describe("UI visibility gates", () => {
         { operation: OperationKeys.CREATE, namespace: "tenant:beta" }
       );
       expect(childNames(def)).toEqual(["forward", "reverse"]);
-      expect(
-        def.children?.find((child) => child.props.name === "forward")?.props
-          .hidden
-      ).toBe(true);
-      expect(
-        def.children?.find((child) => child.props.name === "reverse")?.props
-          .hidden
-      ).toBe(true);
+      for (const name of ["forward", "reverse"]) {
+        const field = def.children?.find(
+          (child) => child.props.name === name
+        );
+        expect(field?.props.hideSatisfied).toBe(false);
+        expect(field?.props.hidden).toEqual([OperationKeys.CREATE]);
+      }
     });
 
     it("applies class hide and field gates independently", () => {
@@ -880,7 +892,8 @@ describe("UI visibility gates", () => {
       const hidden = def.children?.find(
         (child) => child.props.name === "hidden"
       );
-      expect(hidden?.props.hidden).toBe(true);
+      expect(hidden?.props.hideSatisfied).toBe(false);
+      expect(hidden?.props.hidden).toEqual([OperationKeys.CREATE]);
       expect(hidden?.props.required).toBe(true);
     });
   });
