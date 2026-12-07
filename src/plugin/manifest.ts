@@ -22,7 +22,7 @@ export const PLUGIN_ID_PATTERN = /^[a-z0-9][a-z0-9._-]*$/;
 
 /**
  * @description Plugin section of a `package.json` manifest.
- * @summary The inner `decaf.harness.plugin` object: the plugin's negotiated
+ * @summary The inner `decaf.plugin` object: the plugin's negotiated
  * `apiVersion`, its `id`, optional declared `capabilities`, and optional
  * `dependsOn` ranges keyed by plugin id.
  *
@@ -42,8 +42,9 @@ export interface PluginManifestEntry {
 
 /**
  * @description Shape of a plugin's `package.json` manifest extension.
- * @summary Combines the package `name` with the `decaf.harness.plugin` entry
- * the host reads to discover and validate the plugin.
+ * @summary Combines the package `name` with the `decaf.plugin` entry the host
+ * reads to discover and validate the plugin. `decaf.plugin` is the only key
+ * read; the legacy harness-namespaced plugin key is not supported.
  *
  * @interface
  * @memberOf module:ui-decorators.plugin
@@ -53,11 +54,8 @@ export interface PluginManifest {
   name: string;
   /** Decaf-specific manifest namespace. */
   decaf: {
-    /** Harness-specific manifest namespace. */
-    harness: {
-      /** Plugin declaration consumed by the host. */
-      plugin: PluginManifestEntry;
-    };
+    /** Plugin declaration consumed by the host. */
+    plugin: PluginManifestEntry;
   };
 }
 
@@ -167,17 +165,20 @@ function readDependsOn(value: unknown): Record<string, string> {
 /**
  * @description Parses and validates a plugin manifest.
  * @summary Accepts an already-parsed object or a JSON string, then validates
- * the nested `decaf.harness.plugin` entry: integer and supported `apiVersion`,
- * `id` matching {@link PLUGIN_ID_PATTERN}, optional capabilities that are known
- * and not duplicated, and optional dependency ranges whose keys are valid
- * plugin ids (prototype-polluting keys are rejected). Throws on the first
- * problem found.
+ * the nested `decaf.plugin` entry: integer and supported `apiVersion`, `id`
+ * matching {@link PLUGIN_ID_PATTERN}, optional capabilities that are known and
+ * not duplicated, and optional dependency ranges whose keys are valid plugin
+ * ids (prototype-polluting keys are rejected). `decaf.plugin` is the only key
+ * read; a manifest without it is rejected with an actionable error that names
+ * `decaf.plugin` and tells the author to move a legacy declaration there.
+ * Throws on the first problem found.
  *
  * @param {unknown} input Manifest object or JSON string to parse.
  * @returns {ParsedPluginManifest} The normalized, validated manifest.
  * @throws {PluginManifestError} If the input is invalid JSON, missing required
- * fields, uses an unsupported API version, declares an unknown or duplicated
- * capability, or has an invalid dependency key or range.
+ * fields (including `decaf.plugin`), uses an unsupported API version, declares
+ * an unknown or duplicated capability, or has an invalid dependency key or
+ * range.
  * @function parsePluginManifest
  * @memberOf module:ui-decorators.plugin
  *
@@ -188,9 +189,7 @@ function readDependsOn(value: unknown): Record<string, string> {
  * const manifest = parsePluginManifest({
  *   name: "demo-plugin",
  *   decaf: {
- *     harness: {
- *       plugin: { apiVersion: 2, id: "demo", capabilities: ["panels"] },
- *     },
+ *     plugin: { apiVersion: 2, id: "demo", capabilities: ["panels"] },
  *   },
  * });
  *
@@ -206,8 +205,9 @@ function readDependsOn(value: unknown): Record<string, string> {
  *   Caller->>Parser: parsePluginManifest(input)
  *   activate Parser
  *   Parser->>Parser: parse JSON when input is a string
- *   Parser->>Validator: validate name, decaf.harness.plugin
+ *   Parser->>Validator: validate name, decaf.plugin
  *   activate Validator
+ *   Validator->>Validator: reject manifests without decaf.plugin
  *   Validator->>Validator: check apiVersion is supported
  *   Validator->>Validator: validate id against PLUGIN_ID_PATTERN
  *   Validator->>Validator: validate capabilities and dependsOn
@@ -220,8 +220,12 @@ export function parsePluginManifest(input: unknown): ParsedPluginManifest {
   const manifest = requireRecord(readManifestInput(input), "manifest");
   const name = requireString(manifest.name, "name");
   const decaf = requireRecord(manifest.decaf, "decaf");
-  const harness = requireRecord(decaf.harness, "decaf.harness");
-  const entry = requireRecord(harness.plugin, "decaf.harness.plugin");
+  if (typeof decaf.plugin === "undefined") {
+    throw new PluginManifestError(
+      `Plugin manifest "decaf.plugin" is required; move any legacy plugin declaration to "decaf.plugin" (the only supported key)`
+    );
+  }
+  const entry = requireRecord(decaf.plugin, "decaf.plugin");
 
   const apiVersion = entry.apiVersion;
   if (typeof apiVersion !== "number" || !Number.isInteger(apiVersion)) {
@@ -269,11 +273,11 @@ export function parsePluginManifest(input: unknown): ParsedPluginManifest {
  *
  * const candidate: unknown = {
  *   name: "demo-plugin",
- *   decaf: { harness: { plugin: { apiVersion: 2, id: "demo" } } },
+ *   decaf: { plugin: { apiVersion: 2, id: "demo" } },
  * };
  *
  * if (isPluginManifest(candidate)) {
- *   console.log(candidate.decaf.harness.plugin.id);
+ *   console.log(candidate.decaf.plugin.id);
  * }
  * ```
  */

@@ -54,8 +54,8 @@ export const PLUGIN_KEYS = {
 /**
  * @description Contribution kinds a front-end plugin can register.
  * @summary The allowed values of {@link PluginContributionKind}: `panel`,
- * `page`, `flow`, `theme`, and `locale`. Each kind maps to a dedicated
- * contribution interface and registration helper.
+ * `page`, `flow`, `theme`, `locale`, and `generator`. Each kind maps to a
+ * dedicated contribution interface and registration helper.
  *
  * @constant
  * @type {string[]}
@@ -68,6 +68,7 @@ export const PLUGIN_CONTRIBUTION_KINDS = [
   "flow",
   "theme",
   "locale",
+  "generator",
 ] as const;
 
 /**
@@ -75,7 +76,7 @@ export const PLUGIN_CONTRIBUTION_KINDS = [
  * @summary Union of the literal values in {@link PLUGIN_CONTRIBUTION_KINDS}.
  * Used to narrow {@link PluginContribution} to a concrete contribution type.
  *
- * @typedef {("panel" | "page" | "flow" | "theme" | "locale")} PluginContributionKind
+ * @typedef {("panel" | "page" | "flow" | "theme" | "locale" | "generator")} PluginContributionKind
  * @memberOf module:ui-decorators.plugin
  */
 export type PluginContributionKind =
@@ -106,6 +107,8 @@ export const PLUGIN_CAPABILITIES = [
   "controllers",
   "skills",
   "events",
+  "generator",
+  "docs",
 ] as const;
 
 /**
@@ -147,6 +150,33 @@ export const FLOW_PHASES = [
  * @memberOf module:ui-decorators.plugin
  */
 export type FlowPhase = (typeof FLOW_PHASES)[number];
+
+/**
+ * @description Build-time phases in which a generator contribution can run.
+ * @summary The allowed values of {@link GeneratorPhase}. Phases mirror the
+ * document generator pipeline: `before-parse` runs before source is parsed,
+ * `new-doclet` runs once per produced doclet, and `after-parse` runs after the
+ * full parse completes.
+ *
+ * @constant
+ * @type {string[]}
+ * @readonly
+ * @memberOf module:ui-decorators.plugin
+ */
+export const GENERATOR_PHASES = [
+  "before-parse",
+  "new-doclet",
+  "after-parse",
+] as const;
+
+/**
+ * @description Build-time phase for a generator contribution.
+ * @summary Union of the literal values in {@link GENERATOR_PHASES}.
+ *
+ * @typedef {("before-parse" | "new-doclet" | "after-parse")} GeneratorPhase
+ * @memberOf module:ui-decorators.plugin
+ */
+export type GeneratorPhase = (typeof GENERATOR_PHASES)[number];
 
 /**
  * @description Stacking layers available to a panel contribution.

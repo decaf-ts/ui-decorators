@@ -2,19 +2,23 @@ import { Constructor, Metadata } from "@decaf-ts/decoration";
 import { UIKeys } from "../ui/constants";
 import {
   FLOW_PHASES,
+  GENERATOR_PHASES,
   PANEL_LAYERS,
   PLUGIN_KEYS,
   type FlowPhase,
+  type GeneratorPhase,
   type PanelLayer,
   type PluginContributionKind,
 } from "./constants";
 import { PluginError } from "./errors";
 import type {
   FlowStepContribution,
+  GeneratorContribution,
   LocaleNamespaceContribution,
   PageContribution,
   PanelContribution,
   PanelPlacement,
+  PanelScope,
   PluginContribution,
   PluginContributionOfKind,
   ThemeContribution,
@@ -51,6 +55,49 @@ function stringArray(value: unknown, field: string, decorator: string): string[]
   return value.map((entry, index) =>
     nonEmptyString(entry, `${field}[${index}]`, decorator)
   );
+}
+
+function optionalString(
+  value: unknown,
+  field: string,
+  decorator: string
+): string | undefined {
+  if (typeof value === "undefined") return undefined;
+  return nonEmptyString(value, field, decorator);
+}
+
+function optionalStringArray(
+  value: unknown,
+  field: string,
+  decorator: string
+): string[] | undefined {
+  if (typeof value === "undefined") return undefined;
+  if (!Array.isArray(value)) {
+    throw new PluginError(
+      `@${decorator} requires "${field}" to be an array of strings`
+    );
+  }
+  return value.map((entry, index) =>
+    nonEmptyString(entry, `${field}[${index}]`, decorator)
+  );
+}
+
+function panelScope(
+  value: PanelScope | undefined,
+  decorator: string
+): PanelScope | undefined {
+  if (typeof value === "undefined") return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new PluginError(`@${decorator} requires "scope" to be an object`);
+  }
+  const scope: PanelScope = {};
+  const routes = optionalStringArray(value.routes, "scope.routes", decorator);
+  const kinds = optionalStringArray(value.kinds, "scope.kinds", decorator);
+  const tags = optionalStringArray(value.tags, "scope.tags", decorator);
+  if (typeof routes !== "undefined") scope.routes = routes;
+  if (typeof kinds !== "undefined") scope.kinds = kinds;
+  if (typeof tags !== "undefined") scope.tags = tags;
+  return scope;
 }
 
 function addContribution(
@@ -162,6 +209,8 @@ export function panel(options: PanelOptions) {
       kind: "panel",
       id,
       slot,
+      replaces: optionalString(options.replaces, "replaces", "panel"),
+      scope: panelScope(options.scope, "panel"),
       pluginId: options.pluginId,
       order: optionalNumber(options.order, "order", "panel"),
       weight: optionalNumber(options.weight, "weight", "panel"),
@@ -455,6 +504,94 @@ export function locale(options: LocaleOptions) {
       id,
       namespace,
       files: stringArray(options.files, "files", "locale"),
+    };
+  });
+}
+
+/**
+ * @description Options accepted by the `@generator` decorator.
+ * @summary The generator contribution fields minus the `kind` discriminant,
+ * with `id` optional and defaulting to `${phase}:${handler}` and `handler`
+ * defaulting to the decorated class name.
+ *
+ * @typedef {Object} GeneratorOptions
+ * @memberOf module:ui-decorators.plugin
+ */
+export type GeneratorOptions = Omit<
+  GeneratorContribution,
+  "kind" | "id" | "handler"
+> & {
+  id?: string;
+  handler?: string;
+};
+
+/**
+ * @description Marks a class as a build-time generator contribution.
+ * @summary Validates the generator options and stores a
+ * {@link GeneratorContribution} in the decorated class's metadata, replacing
+ * any prior contribution with the same `kind` and `id`. The `handler` defaults
+ * to the decorated class name and the contribution id defaults to
+ * `${phase}:${handler}` when not supplied.
+ *
+ * @param {GeneratorOptions} options Build-time phase and handler options.
+ * @returns {ClassDecorator} A class decorator that records the contribution.
+ * @throws {PluginError} If `phase` is empty or not a known {@link GeneratorPhase},
+ * or an explicit `id`/`handler` is empty, or the numeric `order` is not a number.
+ * @function generator
+ * @category Class Decorators
+ *
+ * @example
+ * ```typescript
+ * import { generator } from "@decaf-ts/ui-decorators/plugin";
+ *
+ * @generator({ phase: "new-doclet" })
+ * class AddStoriesHandler {}
+ * ```
+ *
+ * @mermaid
+ * sequenceDiagram
+ *   autonumber
+ *   participant Author
+ *   participant Decorator as @generator
+ *   participant Metadata
+ *   Author->>Decorator: @generator(options) on class
+ *   activate Decorator
+ *   Decorator->>Decorator: validate phase, explicit id, handler, order
+ *   Decorator->>Decorator: build GeneratorContribution
+ *   Decorator->>Metadata: set contributions metadata
+ *   activate Metadata
+ *   Metadata-->>Decorator: stored
+ *   deactivate Metadata
+ *   Decorator-->>Author: decorated class
+ *   deactivate Decorator
+ */
+export function generator(options: GeneratorOptions) {
+  return classContribution<GeneratorContribution>((target) => {
+    const phase = nonEmptyString(
+      options.phase,
+      "phase",
+      "generator"
+    ) as GeneratorPhase;
+    if (!GENERATOR_PHASES.includes(phase)) {
+      throw new PluginError(
+        `@generator requires "phase" to be one of ${GENERATOR_PHASES.join(", ")}`
+      );
+    }
+    const handler =
+      typeof options.handler === "undefined"
+        ? (target as { name?: string })?.name ?? "generator"
+        : nonEmptyString(options.handler, "handler", "generator");
+    const id =
+      typeof options.id === "undefined"
+        ? `${phase}:${handler}`
+        : nonEmptyString(options.id, "id", "generator");
+    return {
+      ...options,
+      kind: "generator",
+      id,
+      phase,
+      handler,
+      order: optionalNumber(options.order, "order", "generator"),
     };
   });
 }

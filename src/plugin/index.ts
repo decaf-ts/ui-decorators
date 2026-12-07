@@ -5,7 +5,7 @@
  * plugin API version constants, contribution and manifest types, the Decaf error
  * hierarchy ({@link PluginError}, {@link PluginManifestError}), the definition
  * helpers {@link definePlugin} and {@link defineBundle}, the contribution
- * decorators (`@panel`, `@page`, `@flow`, `@theme`, `@locale`), the manifest
+ * decorators (`@panel`, `@page`, `@flow`, `@theme`, `@locale`, `@generator`), the manifest
  * parser {@link parsePluginManifest}, and the UI event decorators re-exported
  * from the main package. Intended for host-agnostic plugin code: it imports no
  * Angular or DOM APIs.

@@ -25,8 +25,17 @@ const validManifest = (
   entry: Record<string, unknown> = validEntry()
 ): Record<string, unknown> => ({
   name: "acme-plugin",
-  decaf: { harness: { plugin: entry } },
+  decaf: { plugin: entry },
 });
+
+function captureError(fn: () => unknown): unknown {
+  try {
+    fn();
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected the call to throw");
+}
 
 describe("parsePluginManifest", () => {
   describe("valid input", () => {
@@ -48,6 +57,32 @@ describe("parsePluginManifest", () => {
         capabilities: ["panels", "pages"],
         dependsOn: { core: "^1.0.0", "acme.shared": "~2.1.0" },
       });
+    });
+
+    it("parses the new decaf.plugin key with generator and docs capabilities", () => {
+      const entry = {
+        ...validEntry(),
+        capabilities: ["generator", "docs"],
+      };
+      expect(parsePluginManifest(validManifest(entry))).toEqual({
+        name: "acme-plugin",
+        id: "acme.plugin",
+        apiVersion: 2,
+        capabilities: ["generator", "docs"],
+        dependsOn: { core: "^1.0.0", "acme.shared": "~2.1.0" },
+      });
+    });
+
+    it("reads only decaf.plugin when a legacy harness key is also present", () => {
+      const bothKeys = {
+        name: "acme-plugin",
+        decaf: {
+          harness: { plugin: validEntry() },
+          plugin: { ...validEntry(), id: "new.plugin" },
+        },
+      };
+
+      expect(parsePluginManifest(bothKeys).id).toBe("new.plugin");
     });
 
     it("defaults omitted capabilities to []", () => {
@@ -84,14 +119,16 @@ describe("parsePluginManifest", () => {
       ["empty name", { name: "", decaf: validManifest().decaf }],
       ["whitespace name", { name: "   ", decaf: validManifest().decaf }],
       ["missing decaf", { name: "acme-plugin" }],
-      ["missing decaf.harness", { name: "acme-plugin", decaf: {} }],
+      ["non-object decaf", { name: "acme-plugin", decaf: "nope" }],
+      ["array decaf", { name: "acme-plugin", decaf: [] }],
+      ["missing decaf.plugin", { name: "acme-plugin", decaf: {} }],
       [
-        "missing decaf.harness.plugin",
-        { name: "acme-plugin", decaf: { harness: {} } },
+        "non-object decaf.plugin",
+        { name: "acme-plugin", decaf: { plugin: "nope" } },
       ],
       [
-        "non-object decaf.harness.plugin",
-        { name: "acme-plugin", decaf: { harness: { plugin: "nope" } } },
+        "array decaf.plugin",
+        { name: "acme-plugin", decaf: { plugin: [] } },
       ],
     ])("rejects %s", (_label, input) => {
       expect(() => parsePluginManifest(input)).toThrow(PluginManifestError);
@@ -101,6 +138,32 @@ describe("parsePluginManifest", () => {
       expect(() => parsePluginManifest('{"name":')).toThrow(
         PluginManifestError
       );
+    });
+
+    it("rejects an old-key-only manifest and names decaf.plugin", () => {
+      const oldKeyOnly = {
+        name: "acme-plugin",
+        decaf: { harness: { plugin: validEntry() } },
+      };
+
+      const error = captureError(() => parsePluginManifest(oldKeyOnly));
+
+      expect(error).toBeInstanceOf(PluginManifestError);
+      expect((error as Error).message).toContain("decaf.plugin");
+    });
+
+    it("rejects an old-key-only JSON-string manifest and names decaf.plugin", () => {
+      const oldKeyOnly = {
+        name: "acme-plugin",
+        decaf: { harness: { plugin: validEntry() } },
+      };
+
+      const error = captureError(() =>
+        parsePluginManifest(JSON.stringify(oldKeyOnly))
+      );
+
+      expect(error).toBeInstanceOf(PluginManifestError);
+      expect((error as Error).message).toContain("decaf.plugin");
     });
   });
 
@@ -197,7 +260,16 @@ describe("isPluginManifest", () => {
     ["unknown capability", validManifest({ ...validEntry(), capabilities: ["nope"] })],
     ["invalid id", validManifest({ ...validEntry(), id: "Bad Id" })],
     ["malformed JSON", "{"],
+    [
+      "old-key-only manifest",
+      { name: "acme-plugin", decaf: { harness: { plugin: validEntry() } } },
+    ],
   ])("returns false for %s", (_label, input) => {
     expect(isPluginManifest(input)).toBe(false);
+  });
+
+  it("returns true for a manifest declaring generator and docs capabilities", () => {
+    const entry = { ...validEntry(), capabilities: ["generator", "docs"] };
+    expect(isPluginManifest(validManifest(entry))).toBe(true);
   });
 });

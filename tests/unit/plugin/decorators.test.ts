@@ -1,16 +1,18 @@
 /**
  * @module ui-decorators/tests/unit/plugin/decorators.test
  * @summary Unit coverage for the DOM-free plugin contribution decorators:
- * metadata registration for `@panel`/`@page`/`@flow`/`@theme`/`@locale`,
- * id/component derivation, accumulation, re-decoration, inheritance, kind
- * filtering and the invalid-argument rejection paths. Tests import the source
- * tree directly; no `src/` file is touched.
+ * metadata registration for `@panel`/`@page`/`@flow`/`@theme`/`@locale`/
+ * `@generator`, panel `replaces`/`scope` targeting, id/component/handler
+ * derivation, accumulation, re-decoration, inheritance, kind filtering and the
+ * invalid-argument rejection paths. Tests import the source tree directly; no
+ * `src/` file is touched.
  */
 
 import { it } from "@decaf-ts/for-testing";
 import {
   collectPluginContributions as collect,
   flow,
+  generator,
   getPluginContributions,
   isPluginDecorated,
   locale,
@@ -21,12 +23,14 @@ import {
 } from "../../../src/plugin";
 import type {
   FlowOptions,
+  GeneratorOptions,
   LocaleOptions,
   PageOptions,
   PanelOptions,
+  PanelScope,
   ThemeOptions,
 } from "../../../src/plugin";
-import type { FlowPhase, PanelLayer } from "../../../src/plugin";
+import type { FlowPhase, GeneratorPhase, PanelLayer } from "../../../src/plugin";
 
 describe("plugin decorators", () => {
   describe("@panel", () => {
@@ -78,6 +82,52 @@ describe("plugin decorators", () => {
     it("defaults component to the decorated class name", () => {
       const [contribution] = collect(PanelTarget);
       expect(contribution.component).toBe("PanelTarget");
+    });
+
+    it("records replaces and every provided scope dimension", () => {
+      @panel({
+        id: "replace-nav",
+        slot: "sidebar",
+        replaces: "built-in-nav",
+        scope: {
+          routes: ["/a", "/b"],
+          kinds: ["page"],
+          tags: ["admin"],
+        },
+      })
+      class ScopedPanel {}
+
+      const [contribution] = getPluginContributions(ScopedPanel, "panel");
+      expect(contribution.replaces).toBe("built-in-nav");
+      expect(contribution.scope).toEqual({
+        routes: ["/a", "/b"],
+        kinds: ["page"],
+        tags: ["admin"],
+      });
+    });
+
+    it("keeps only the scope sub-keys that were provided", () => {
+      @panel({
+        id: "route-only",
+        slot: "sidebar",
+        scope: { routes: ["/only"] },
+      })
+      class RouteScopedPanel {}
+
+      const [contribution] = getPluginContributions(
+        RouteScopedPanel,
+        "panel"
+      );
+      expect(contribution.scope).toEqual({ routes: ["/only"] });
+      expect(Object.keys(contribution.scope ?? {})).toEqual(["routes"]);
+      expect("kinds" in (contribution.scope ?? {})).toBe(false);
+      expect("tags" in (contribution.scope ?? {})).toBe(false);
+    });
+
+    it("omits replaces and scope when they were not provided", () => {
+      const [contribution] = getPluginContributions(PanelTarget, "panel");
+      expect(contribution.replaces).toBeUndefined();
+      expect(contribution.scope).toBeUndefined();
     });
   });
 
@@ -169,6 +219,77 @@ describe("plugin decorators", () => {
 
       expect(collect(ExplicitThemeTarget)[0].id).toBe("night");
       expect(collect(ExplicitLocaleTarget)[0].id).toBe("translations");
+    });
+  });
+
+  describe("@generator", () => {
+    @generator({ phase: "new-doclet" })
+    class AddStoriesHandler {}
+
+    it("records a generator contribution with class-name handler and derived id", () => {
+      const [contribution] = getPluginContributions(
+        AddStoriesHandler,
+        "generator"
+      );
+      expect(contribution.kind).toBe("generator");
+      expect(contribution.phase).toBe("new-doclet");
+      expect(contribution.handler).toBe("AddStoriesHandler");
+      expect(contribution.id).toBe("new-doclet:AddStoriesHandler");
+    });
+
+    it("honours explicit handler and id overrides", () => {
+      @generator({
+        phase: "after-parse",
+        handler: "emitDocs",
+        id: "custom-generator",
+      })
+      class OverrideGenerator {}
+
+      const [contribution] = getPluginContributions(
+        OverrideGenerator,
+        "generator"
+      );
+      expect(contribution.handler).toBe("emitDocs");
+      expect(contribution.id).toBe("custom-generator");
+      expect(contribution.phase).toBe("after-parse");
+    });
+
+    it("derives the id from an explicit handler when id is omitted", () => {
+      @generator({ phase: "before-parse", handler: "seedDocs" })
+      class HandlerOnlyGenerator {}
+
+      const [contribution] = getPluginContributions(
+        HandlerOnlyGenerator,
+        "generator"
+      );
+      expect(contribution.handler).toBe("seedDocs");
+      expect(contribution.id).toBe("before-parse:seedDocs");
+    });
+
+    it("filters generator contributions correctly", () => {
+      expect(getPluginContributions(AddStoriesHandler, "generator")).toHaveLength(1);
+      expect(getPluginContributions(AddStoriesHandler, "page")).toEqual([]);
+    });
+
+    it("accumulates with other contribution kinds on one class", () => {
+      @panel({ id: "gen-panel", slot: "sidebar" })
+      @page({ path: "/generated" })
+      @generator({ phase: "before-parse" })
+      class MixedGeneratorTarget {}
+
+      const all = collect(MixedGeneratorTarget);
+      expect(all).toHaveLength(3);
+      expect(all.map((entry) => entry.kind).sort()).toEqual([
+        "generator",
+        "page",
+        "panel",
+      ]);
+
+      const [contribution] = getPluginContributions(
+        MixedGeneratorTarget,
+        "generator"
+      );
+      expect(contribution.id).toBe("before-parse:MixedGeneratorTarget");
     });
   });
 
@@ -277,6 +398,40 @@ describe("plugin decorators", () => {
         "non-number position",
         { id: "p", slot: "s", position: { top: "0" as unknown as number } },
       ],
+      ["empty replaces", { id: "p", slot: "s", replaces: "" }],
+      ["whitespace replaces", { id: "p", slot: "s", replaces: "   " }],
+      [
+        "non-string replaces",
+        { id: "p", slot: "s", replaces: 5 as unknown as string },
+      ],
+      [
+        "non-object scope",
+        { id: "p", slot: "s", scope: "all" as unknown as PanelScope },
+      ],
+      [
+        "array scope",
+        { id: "p", slot: "s", scope: [] as unknown as PanelScope },
+      ],
+      [
+        "non-array scope.kinds",
+        {
+          id: "p",
+          slot: "s",
+          scope: { kinds: "page" } as unknown as PanelScope,
+        },
+      ],
+      [
+        "non-string scope.routes entry",
+        {
+          id: "p",
+          slot: "s",
+          scope: { routes: ["/ok", 5 as unknown as string] },
+        },
+      ],
+      [
+        "empty scope.tags entry",
+        { id: "p", slot: "s", scope: { tags: ["ok", ""] } },
+      ],
     ];
 
     it.each(PanelInvalidCases)("@panel rejects %s", (_label, options) => {
@@ -335,6 +490,24 @@ describe("plugin decorators", () => {
 
     it.each(LocaleInvalidCases)("@locale rejects %s", (_label, options) => {
       expect(() => locale(options)(class InvalidLocaleTarget {})).toThrow(
+        PluginError
+      );
+    });
+
+    const GeneratorInvalidCases: Array<[string, GeneratorOptions]> = [
+      ["unknown phase", { phase: "during" as unknown as GeneratorPhase }],
+      ["empty phase", { phase: "" as unknown as GeneratorPhase }],
+      ["non-string phase", { phase: 3 as unknown as GeneratorPhase }],
+      ["empty explicit id", { phase: "new-doclet", id: "" }],
+      ["empty explicit handler", { phase: "new-doclet", handler: "" }],
+      [
+        "non-number order",
+        { phase: "new-doclet", order: "1" as unknown as number },
+      ],
+    ];
+
+    it.each(GeneratorInvalidCases)("@generator rejects %s", (_label, options) => {
+      expect(() => generator(options)(class InvalidGeneratorTarget {})).toThrow(
         PluginError
       );
     });

@@ -1,5 +1,6 @@
 import type {
   FlowPhase,
+  GeneratorPhase,
   PanelLayer,
   PanelPointerEvents,
   PanelWidth,
@@ -47,10 +48,34 @@ export interface PanelPlacement {
 }
 
 /**
+ * @description Optional targeting predicate for a panel contribution.
+ * @summary Restricts where a panel is mounted beyond its `slot`. Each provided
+ * array is a set of literal matches; omitting an entry leaves that dimension
+ * unscoped. `routes` targets route paths, `kinds` targets page/symbol kinds,
+ * and `tags` targets free-form tags exposed by the host. Hosts that do not
+ * understand scope keep appending the panel as before.
+ *
+ * @interface
+ * @memberOf module:ui-decorators.plugin
+ */
+export interface PanelScope {
+  /** Route paths the panel applies to. */
+  routes?: string[];
+  /** Page or symbol kinds the panel applies to. */
+  kinds?: string[];
+  /** Free-form tags the panel applies to. */
+  tags?: string[];
+}
+
+/**
  * @description Contribution that mounts a panel into a host slot.
  * @summary Describes where and how a panel is rendered: the target `slot`,
  * optional sizing, layering, placement, and treating the `component` as the
- * component to render. Registered with the `@panel` decorator.
+ * component to render. Registered with the `@panel` decorator. `replaces` and
+ * `scope` are optional, additive targeting hints: a host may use `replaces` to
+ * override a built-in panel with the same name in the same slot, and `scope`
+ * to limit mounting to matching routes, kinds, or tags. Hosts that ignore them
+ * keep appending panels exactly as before.
  *
  * @interface
  * @extends PluginContributionBase
@@ -61,6 +86,13 @@ export interface PanelContribution extends PluginContributionBase {
   readonly kind: "panel";
   /** Host slot the panel is mounted into. */
   slot: string;
+  /**
+   * Name/id of a built-in panel in the same slot that this contribution
+   * replaces instead of appending beside it.
+   */
+  replaces?: string;
+  /** Optional route/kind/tag targeting predicate. */
+  scope?: PanelScope;
   /** Human-readable panel title. */
   title?: string;
   /** Relative weight used by the host to order panels in the same slot. */
@@ -167,6 +199,30 @@ export interface LocaleNamespaceContribution extends PluginContributionBase {
 }
 
 /**
+ * @description Contribution that runs a handler during a build-time phase.
+ * @summary Pairs a {@link GeneratorPhase} with a `handler` id that the host
+ * resolves against the plugin's exported handlers. Generator contributions are
+ * collected like any other kind; a host that does build-time generation runs
+ * the referenced handler at the matching phase. The contribution `id` defaults
+ * to `${phase}:${handler}` when not supplied. Registered with the `@generator`
+ * decorator.
+ *
+ * @interface
+ * @extends PluginContributionBase
+ * @memberOf module:ui-decorators.plugin
+ */
+export interface GeneratorContribution extends PluginContributionBase {
+  /** Literal discriminant for generator contributions. */
+  readonly kind: "generator";
+  /** Build-time phase in which the handler runs. */
+  phase: GeneratorPhase;
+  /** Identifier of the handler the host invokes; defaults to the class name. */
+  handler: string;
+  /** Arbitrary props forwarded to the handler. */
+  props?: Record<string, unknown>;
+}
+
+/**
  * @description Any contribution a front-end plugin can register.
  * @summary Discriminated union of all concrete contribution interfaces,
  * narrowed by the literal `kind` field.
@@ -179,7 +235,8 @@ export type PluginContribution =
   | PageContribution
   | FlowStepContribution
   | ThemeContribution
-  | LocaleNamespaceContribution;
+  | LocaleNamespaceContribution
+  | GeneratorContribution;
 
 /**
  * @description Narrows {@link PluginContribution} to one contribution kind.
@@ -290,6 +347,12 @@ export interface PluginContributionRegistry {
   registerLocaleNamespace(
     contribution: LocaleNamespaceContribution
   ): PluginDisposable;
+  /**
+   * @description Registers a build-time generator contribution.
+   * @param {GeneratorContribution} contribution Generator to register.
+   * @returns {PluginDisposable} Callback that unregisters the generator.
+   */
+  registerGenerator(contribution: GeneratorContribution): PluginDisposable;
 }
 
 /**
@@ -308,7 +371,7 @@ export interface PluginContext {
   readonly apiVersion: number;
   /** Host event bus for cross-plugin communication. */
   readonly bus: PluginEventBus;
-  /** Registry for panels, pages, flow steps, themes, and locales. */
+  /** Registry for panels, pages, flow steps, themes, locales, and generators. */
   readonly registry: PluginContributionRegistry;
   /**
    * @description Registers a cleanup effect.

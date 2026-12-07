@@ -2,8 +2,9 @@
  * @module ui-decorators/tests/unit/plugin/surface.test
  * @summary Unit coverage for the public `./plugin` surface and the
  * `definePlugin` / `defineBundle` helpers: the module re-exports the plugin
- * decorators, manifest parser and the pre-existing UI event decorators, and
- * the definition helpers validate their input and default `apiVersion` to 2.
+ * decorators (including `@generator`), manifest parser and the pre-existing UI
+ * event decorators, and the definition helpers validate their input and
+ * default `apiVersion` to 2.
  */
 
 import { it } from "@decaf-ts/for-testing";
@@ -12,6 +13,7 @@ import {
   defineBundle,
   definePlugin,
   flow,
+  generator,
   locale,
   page,
   panel,
@@ -37,6 +39,7 @@ describe("public ./plugin surface", () => {
     expect(typeof flow).toBe("function");
     expect(typeof theme).toBe("function");
     expect(typeof locale).toBe("function");
+    expect(typeof generator).toBe("function");
     expect(typeof parsePluginManifest).toBe("function");
   });
 
@@ -52,6 +55,7 @@ describe("public ./plugin surface", () => {
     expect(typeof sourcePlugin.flow).toBe("function");
     expect(typeof sourcePlugin.theme).toBe("function");
     expect(typeof sourcePlugin.locale).toBe("function");
+    expect(typeof sourcePlugin.generator).toBe("function");
     expect(typeof sourcePlugin.parsePluginManifest).toBe("function");
     expect(typeof sourcePlugin.uion).toBe("function");
     expect(typeof sourcePlugin.uionclick).toBe("function");
