@@ -289,6 +289,26 @@ describe("UI visibility gates", () => {
       expect(visibleOnCreate?.props.hidden).not.toBe(true);
     });
 
+    it("carries the includeHidden opt-in through global props to hidden fields", () => {
+      const instance = new WrapperModel({
+        hiddenOnCreate: "a",
+        hiddenForBeta: "b",
+        onlyForAlpha: "c",
+        alwaysHidden: "d",
+      });
+      const def = engine.render(instance, {
+        operation: OperationKeys.CREATE,
+        namespace: "tenant:alpha",
+        includeHidden: true,
+      });
+      expect(def.props.includeHidden).toBe(true);
+      const hiddenOnCreate = def.children?.find(
+        (child) => child.props.name === "hiddenOnCreate"
+      );
+      expect(hiddenOnCreate?.props.hidden).toBe(true);
+      expect(hiddenOnCreate?.props.includeHidden).toBe(true);
+    });
+
     it("hideFor keeps the field present while renderIf removes it", () => {
       const instance = new WrapperModel({
         hiddenOnCreate: "a",

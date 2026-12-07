@@ -82,6 +82,17 @@ export interface FieldProperties {
   type: string;
   value: string | number | Date | string[] | number[] | Date[];
   hidden?: boolean | CrudOperationKeys[];
+  /**
+   * @description Opts a `hidden: true` field back into form participation.
+   * @summary When `false` (the default), a field kept in the render tree with
+   * `props.hidden === true` is still rendered hidden but its renderer must not
+   * register a form control, validate it, or include it in submitted data.
+   * Setting `includeHidden` (usually through the parent/global props, from
+   * which it is inherited) restores the legacy behaviour for that subtree.
+   * Legacy `CrudOperationKeys[]` operation gates are unaffected.
+   * @type {boolean}
+   */
+  includeHidden?: boolean;
   disabled?: boolean;
   // Validation
   required?: boolean;
