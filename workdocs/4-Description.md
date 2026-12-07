@@ -21,8 +21,8 @@ The UI Decorators library is an extension of `@decaf-ts/decorator-validation` an
 - **`@uiprop(propName?, stringify?)`**: Maps a model property to a UI component property, optionally with a different name or stringified
 - **`@uielement(tag, props?, serialize?)`**: Maps a model property to a specific UI element with custom properties
 - **`@uilistprop(propName?, props?)`**: Maps a model property containing a list to a list container component
-- **`@hideOn(...operations)`**: Hides a property during specific CRUD operations
-- **`@hidden()`**: Completely hides a property in all UI operations
+- **`@hideOn(...operations)`**: Authors per-CRUD-operation visibility metadata that the engine resolves into `props.visibility.hidden`
+- **`@hidden()`**: Authors visibility metadata that hides a property in all UI operations; the engine resolves it into `props.visibility.hidden`
 
 #### Rendering Engine
 
@@ -33,6 +33,17 @@ The abstract `RenderingEngine` class provides the foundation for implementing re
 - **Field Definition Generation**: Converts model metadata into UI field definitions
 - **Engine Management**: Registers and retrieves rendering engine implementations
 - **Extensibility**: Can be extended to support any UI framework or rendering strategy
+
+#### Visibility Contract (v2)
+
+The rendering engine resolves visibility exactly once per render pass and publishes a single authoritative decision at `props.visibility.hidden`:
+
+- **`props.visibility = { hidden: boolean }` (contract v2)** — the only visibility decision a UI consumer may read. It is resolved from the full render context: CRUD `operation`, `namespace`/`namespaces`, feature flags and `evaluateFlag`. `true` keeps the definition in the render tree but hides it; `false` renders it normally.
+- **`props.hidden` (deprecated)** — authored metadata only (`boolean | CrudOperationKeys[] | string | (ctx) => boolean`). The engine leaves the authored value verbatim and never writes a resolved boolean into it; a UI consumer must not branch on this key. Scheduled for removal in contract v3.
+- **`props.hideSatisfied` / `FieldDefinition.hideSatisfied` (deprecated)** — a transitional mirror of `!props.visibility.hidden`. It is never an input to an engine decision and is scheduled for removal in contract v3.
+- **`FieldDefinition.renderSatisfied === false`** — a distinct outcome from hidden: the definition is omitted entirely (used by `showFor`/`renderIf` show gates), whereas `visibility.hidden === true` keeps the definition in the tree (form participation still follows `includeHidden`).
+
+The contract version (`UI_VISIBILITY_CONTRACT_VERSION`, currently `2`) and the shared fixture hash (`UI_VISIBILITY_CONTRACT_FIXTURE_HASH`) are exported from the package entrypoint. Consumer packages verify the shared `tests/contract/ui-visibility.contract.json` fixture against both values.
 
 #### Integration with Validation
 

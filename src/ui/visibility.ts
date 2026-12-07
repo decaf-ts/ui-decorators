@@ -2,10 +2,12 @@ import { DecorationKeys, Metadata } from "@decaf-ts/decoration";
 import { UIKeys } from "./constants";
 import {
   CrudOperationKeys,
+  FieldProperties,
   UIVisibilityContext,
   UIVisibilityGate,
   UIVisibilityGateKind,
   UIVisibilityPredicate,
+  UIVisibilityProps,
   UIVisibilityResolution,
 } from "./types";
 import { getUIAttributeKey } from "./utils";
@@ -219,4 +221,70 @@ export function evaluateVisibility(
   context: UIVisibilityContext
 ): boolean {
   return resolveTargetVisibility(target, property, context).visible;
+}
+
+/**
+ * @description Resolves an authored `props.hidden` value to a boolean once.
+ * @summary Contract v2 translation from deprecated authored metadata to the
+ * single visibility decision. The engine calls this exactly once per render
+ * pass; UI consumers never re-evaluate the authored value (and never call an
+ * authored mapper function). A throwing mapper resolves to hidden here, so no
+ * consumer needs a try/catch around visibility.
+ *
+ * @param {unknown} value - The authored `props.hidden` value (boolean, CRUD
+ * operation array, string, mapper function, or undefined).
+ * @param {UIVisibilityContext} context - The full render context, including the
+ * active operation and namespaces.
+ * @returns {boolean} `true` when the authored value hides the definition.
+ *
+ * @function resolveAuthoredHidden
+ * @memberOf module:ui-decorators
+ */
+export function resolveAuthoredHidden(
+  value: FieldProperties["hidden"] | unknown,
+  context: UIVisibilityContext
+): boolean {
+  if (value === true) return true;
+  if (!value) return false;
+  if (Array.isArray(value)) {
+    const operation = context.operation;
+    return typeof operation === "undefined"
+      ? false
+      : (value as string[]).includes(operation);
+  }
+  if (typeof value === "string") return value === context.operation;
+  if (typeof value === "function") {
+    try {
+      return Boolean((value as (ctx: unknown) => boolean)(context));
+    } catch (error: unknown) {
+      console.warn(
+        "UI authored hidden mapper failed to evaluate; assuming hidden.",
+        error
+      );
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * @description Builds the single contract-v2 visibility payload.
+ * @summary Combines a gate {@link UIVisibilityResolution} with the already
+ * resolved authored `hidden` decision. The result is the only visibility key a
+ * UI consumer may read: `props.visibility.hidden`.
+ *
+ * @param {UIVisibilityResolution} resolution - The gate resolution for this
+ * render context.
+ * @param {boolean} [authoredHidden=false] - The authored `hidden` decision
+ * already resolved by {@link resolveAuthoredHidden}.
+ * @returns {UIVisibilityProps} The resolved visibility payload.
+ *
+ * @function resolveVisibilityProps
+ * @memberOf module:ui-decorators
+ */
+export function resolveVisibilityProps(
+  resolution: UIVisibilityResolution,
+  authoredHidden: boolean = false
+): UIVisibilityProps {
+  return { hidden: !resolution.hideSatisfied || authoredHidden };
 }

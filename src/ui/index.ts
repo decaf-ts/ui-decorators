@@ -8,6 +8,7 @@ export * from "./Rendering";
 export * from "./types";
 export * from "./utils";
 export * from "./visibility";
+export * from "./visibility-contract";
 export * from "./UIValidator";
 export * from "./DecafComponent";
 export * from "./DecafEventHandler";

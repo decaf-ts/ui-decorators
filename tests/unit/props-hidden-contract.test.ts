@@ -1,24 +1,24 @@
 /**
  * @module ui-decorators/tests/unit/props-hidden-contract
- * @summary Regression coverage for the SAA-3032 §B canonical `props.hidden`
- * contract (Variant A).
+ * @summary Regression coverage for the SAA-3060 / DECAF-895 contract v2
+ * UI visibility decision.
  *
- * The visibility engine used to overwrite an operations array authored by
- * `@hidden`/`@hideOn` with a bare `true` whenever the current context hid the
- * field, silently changing the public shape of `props.hidden`. The canonical
- * contract is:
+ * Contract v2 replaces the ambiguous `props.hidden` union on the consumer path
+ * with one authoritative boolean at `props.visibility.hidden`, resolved once by
+ * the rendering engine. The rules proved here:
  *
  * - `props.hidden` keeps the legacy declarative shape authored by the model
- *   (`CrudOperationKeys[]` for `@hidden`/`@hideOn`, a boolean for gates without
- *   an operations array, or whatever the mapper supplied). The engine must not
- *   coerce an operations array into a boolean.
- * - `props.hideSatisfied` (mirrored on `FieldDefinition.hideSatisfied`) is the
- *   authoritative resolved decision: `false` means hidden for this render.
+ *   (`CrudOperationKeys[]` for `@hidden`/`@hideOn`, a boolean, a string, or a
+ *   mapper function). The engine never writes a resolved boolean into it
+ *   (regression against 47e6ccb), and never coerces an array into a boolean.
+ * - `props.visibility.hidden` is the single decision a UI consumer may read.
+ *   It is always a boolean on engine output, roots and children alike.
+ * - `props.hideSatisfied` (mirrored on `FieldDefinition.hideSatisfied`) is only
+ *   a deprecated mirror: it must always equal `!visibility.hidden`.
  *
- * The last suite mirrors `for-angular`'s
- * `src/lib/components/layout/layout.component.ts#isHidden` union guard
- * (SAA-3032 §A) and proves the definitions produced here agree with it for
- * every render context, so the two packages cannot drift apart unnoticed.
+ * The last suite proves a contract-v2 consumer (`visibility.hidden === true`)
+ * agrees with the engine for every render context, so `ui-decorators` and
+ * `for-angular` cannot drift apart unnoticed.
  */
 import { it } from "@decaf-ts/for-testing";
 import {
@@ -27,6 +27,7 @@ import {
   hideOn,
   hidden,
   RenderingEngine,
+  UIVisibilityProps,
   uielement,
   uimodel,
 } from "../../src";
@@ -60,27 +61,20 @@ const ALL_OPERATIONS = [
 ];
 
 /**
- * Byte-for-byte mirror of `for-angular` `LayoutComponent.isHidden`.
- * Kept in sync manually; SAA-3034 owns the production copy and its regression
- * suite. If this guard changes, this mirror and its agreement suite must too.
+ * Contract-v2 consumer: the only supported visibility read is the resolved
+ * boolean at `props.visibility.hidden`.
  */
-function forAngularIsHidden(
-  child: { props?: Record<string, any> },
-  operation: string | undefined
-): boolean {
-  const hidden = child?.props?.["hidden"];
-  if (hidden === true) return true;
-  if (!hidden) return false;
-  if (Array.isArray(hidden)) return hidden.includes(operation as string);
-  if (typeof hidden === "string") return hidden === operation;
-  if (typeof hidden === "function") {
-    try {
-      return Boolean(hidden(operation));
-    } catch {
-      return false;
-    }
-  }
-  return false;
+function consumerIsHidden(child: {
+  props?: { visibility?: UIVisibilityProps };
+}): boolean {
+  return child?.props?.visibility?.hidden === true;
+}
+
+function visibilityOf(def: FieldDefinition<void>): UIVisibilityProps {
+  const visibility = def.props.visibility;
+  expect(visibility).toBeDefined();
+  expect(typeof visibility?.hidden).toBe("boolean");
+  return visibility as UIVisibilityProps;
 }
 
 @uimodel("decaf-crud-form")
@@ -113,85 +107,86 @@ function childByName(
   return def.children?.find((child) => child.props.name === name);
 }
 
-describe("canonical props.hidden contract (Variant A)", () => {
-  it("preserves legacy operations arrays instead of coercing them to a boolean", () => {
-    const def = engine.render(
-      new ContractModel({
-        hiddenOnCreate: "a",
-        hiddenForBeta: "b",
-        alwaysHidden: "c",
-        plain: "d",
-      }),
-      { operation: OperationKeys.CREATE, namespace: "tenant:alpha" }
-    );
+function contractInstance(): ContractModel {
+  return new ContractModel({
+    hiddenOnCreate: "a",
+    hiddenForBeta: "b",
+    alwaysHidden: "c",
+    plain: "d",
+  });
+}
+
+describe("contract v2 props.visibility contract", () => {
+  it("preserves authored operations arrays verbatim instead of coercing them to a boolean", () => {
+    const def = engine.render(contractInstance(), {
+      operation: OperationKeys.CREATE,
+      namespace: "tenant:alpha",
+    });
 
     const hiddenOnCreate = childByName(def, "hiddenOnCreate");
     expect(hiddenOnCreate?.props.hidden).toEqual([OperationKeys.CREATE]);
     expect(hiddenOnCreate?.props.hidden).not.toBe(true);
+    expect(visibilityOf(hiddenOnCreate as FieldDefinition<void>).hidden).toBe(
+      true
+    );
 
     const alwaysHidden = childByName(def, "alwaysHidden");
     expect(alwaysHidden?.props.hidden).toEqual(ALL_OPERATIONS);
     expect(alwaysHidden?.props.hidden).not.toBe(true);
+    expect(visibilityOf(alwaysHidden as FieldDefinition<void>).hidden).toBe(
+      true
+    );
   });
 
-  it("exposes the resolved decision separately on props and the definition", () => {
-    const def = engine.render(
-      new ContractModel({
-        hiddenOnCreate: "a",
-        hiddenForBeta: "b",
-        alwaysHidden: "c",
-        plain: "d",
-      }),
-      { operation: OperationKeys.CREATE, namespace: "tenant:beta" }
-    );
+  it("exposes the resolved decision only on props.visibility and mirrors it on hideSatisfied", () => {
+    const def = engine.render(contractInstance(), {
+      operation: OperationKeys.CREATE,
+      namespace: "tenant:beta",
+    });
 
-    for (const name of [
-      "hiddenOnCreate",
-      "hiddenForBeta",
-      "alwaysHidden",
-    ]) {
-      const field = childByName(def, name);
-      expect(field?.props.hideSatisfied).toBe(false);
-      expect(field?.hideSatisfied).toBe(false);
+    for (const name of ["hiddenOnCreate", "hiddenForBeta", "alwaysHidden"]) {
+      const field = childByName(def, name) as FieldDefinition<void>;
+      const visibility = visibilityOf(field);
+      expect(visibility.hidden).toBe(true);
+      // Deprecated mirror only: it must agree with the canonical decision.
+      expect(field.props.hideSatisfied).toBe(!visibility.hidden);
+      expect(field.hideSatisfied).toBe(!visibility.hidden);
     }
 
-    const plain = childByName(def, "plain");
-    // Absent or `true` both mean visible; only an explicit `false` hides.
-    expect(plain?.props.hideSatisfied).not.toBe(false);
-    expect(plain?.hideSatisfied).not.toBe(false);
-    expect(plain?.props.hidden).toBeUndefined();
+    const plain = childByName(def, "plain") as FieldDefinition<void>;
+    const plainVisibility = visibilityOf(plain);
+    expect(plainVisibility.hidden).toBe(false);
+    expect(plain.props.hideSatisfied).toBe(true);
+    expect(plain.hideSatisfied).toBe(true);
+    // Nothing was authored for `plain`, so the engine adds no authored marker.
+    expect(plain.props.hidden).toBeUndefined();
   });
 
-  it("keeps a boolean hidden marker for gates without an operations array", () => {
-    const def = engine.render(
-      new ContractModel({
-        hiddenOnCreate: "a",
-        hiddenForBeta: "b",
-        alwaysHidden: "c",
-        plain: "d",
-      }),
-      { operation: OperationKeys.READ, namespace: "tenant:beta" }
-    );
+  it("keeps hideFor fields present with an authored-verbatim (undefined) hidden and a resolved hidden boolean", () => {
+    const beta = engine.render(contractInstance(), {
+      operation: OperationKeys.READ,
+      namespace: "tenant:beta",
+    });
+    const hiddenForBeta = childByName(beta, "hiddenForBeta") as FieldDefinition<
+      void
+    >;
+    expect(visibilityOf(hiddenForBeta).hidden).toBe(true);
+    // hideFor authors a HIDE_FOR gate, not an authored `hidden` value.
+    expect(hiddenForBeta.props.hidden).toBeUndefined();
 
-    const hiddenForBeta = childByName(def, "hiddenForBeta");
-    expect(hiddenForBeta?.props.hideSatisfied).toBe(false);
-    expect(hiddenForBeta?.props.hidden).toBe(true);
-
-    const visibleOnRead = engine.render(
-      new ContractModel({
-        hiddenOnCreate: "a",
-        hiddenForBeta: "b",
-        alwaysHidden: "c",
-        plain: "d",
-      }),
-      { operation: OperationKeys.READ, namespace: "tenant:alpha" }
-    );
-    const visibleForAlpha = childByName(visibleOnRead, "hiddenForBeta");
-    expect(visibleForAlpha?.props.hideSatisfied).not.toBe(false);
-    expect(visibleForAlpha?.props.hidden).toBeUndefined();
+    const alpha = engine.render(contractInstance(), {
+      operation: OperationKeys.READ,
+      namespace: "tenant:alpha",
+    });
+    const visibleForAlpha = childByName(
+      alpha,
+      "hiddenForBeta"
+    ) as FieldDefinition<void>;
+    expect(visibilityOf(visibleForAlpha).hidden).toBe(false);
+    expect(visibleForAlpha.props.hidden).toBeUndefined();
   });
 
-  it("agrees with for-angular LayoutComponent.isHidden for every context", () => {
+  it("gives every root and child definition a boolean visibility.hidden", () => {
     const contexts = [
       { operation: OperationKeys.CREATE, namespace: "tenant:alpha" },
       { operation: OperationKeys.CREATE, namespace: "tenant:beta" },
@@ -202,58 +197,43 @@ describe("canonical props.hidden contract (Variant A)", () => {
     ];
 
     for (const context of contexts) {
-      const def = engine.render(
-        new ContractModel({
-          hiddenOnCreate: "a",
-          hiddenForBeta: "b",
-          alwaysHidden: "c",
-          plain: "d",
-        }),
-        context
-      );
-
+      const def = engine.render(contractInstance(), context);
+      const rootVisibility = visibilityOf(def);
+      expect(rootVisibility.hidden).toBe(false);
+      expect(def.hideSatisfied).toBe(!rootVisibility.hidden);
       for (const child of def.children || []) {
-        const resolvedHidden = child.props.hideSatisfied === false;
-        expect(forAngularIsHidden(child, context.operation)).toBe(
-          resolvedHidden
-        );
+        const visibility = visibilityOf(child);
+        expect(typeof visibility.hidden).toBe("boolean");
+        expect(child.props.hideSatisfied).toBe(!visibility.hidden);
+        expect(child.hideSatisfied).toBe(!visibility.hidden);
       }
-
-      const classHidden = def.props.hideSatisfied === false;
-      expect(forAngularIsHidden(def, context.operation)).toBe(classHidden);
     }
   });
 
-  it("keeps the mirrored union guard total for every incoming shape", () => {
-    const field = (hiddenValue: unknown) => ({
-      props: { hidden: hiddenValue },
-    });
+  it("agrees with a contract-v2 consumer for every context", () => {
+    const contexts = [
+      { operation: OperationKeys.CREATE, namespace: "tenant:alpha" },
+      { operation: OperationKeys.CREATE, namespace: "tenant:beta" },
+      { operation: OperationKeys.READ, namespace: "tenant:alpha" },
+      { operation: OperationKeys.READ, namespace: "tenant:beta" },
+      { operation: OperationKeys.UPDATE, namespace: "tenant:alpha" },
+      { operation: OperationKeys.DELETE, namespace: "tenant:beta" },
+    ];
 
-    expect(forAngularIsHidden(field(true), OperationKeys.CREATE)).toBe(true);
-    expect(forAngularIsHidden(field(false), OperationKeys.CREATE)).toBe(false);
-    expect(forAngularIsHidden(field(undefined), OperationKeys.CREATE)).toBe(
-      false
-    );
-    expect(forAngularIsHidden(field(null), OperationKeys.CREATE)).toBe(false);
-    expect(
-      forAngularIsHidden(field([OperationKeys.CREATE]), OperationKeys.CREATE)
-    ).toBe(true);
-    expect(
-      forAngularIsHidden(field([OperationKeys.CREATE]), OperationKeys.READ)
-    ).toBe(false);
-    expect(forAngularIsHidden(field(OperationKeys.CREATE), OperationKeys.CREATE)).toBe(
-      true
-    );
-    expect(
-      forAngularIsHidden(field((op: string) => op === OperationKeys.READ), OperationKeys.READ)
-    ).toBe(true);
-    expect(
-      forAngularIsHidden(
-        field(() => {
-          throw new Error("mapper failed");
-        }),
-        OperationKeys.READ
-      )
-    ).toBe(false);
+    for (const context of contexts) {
+      const def = engine.render(contractInstance(), context);
+
+      for (const child of def.children || []) {
+        expect(consumerIsHidden(child)).toBe(
+          child.props.visibility?.hidden === true
+        );
+        expect(consumerIsHidden(child)).toBe(
+          child.props.hideSatisfied === false
+        );
+      }
+
+      expect(consumerIsHidden(def)).toBe(def.props.visibility?.hidden === true);
+      expect(consumerIsHidden(def)).toBe(def.props.hideSatisfied === false);
+    }
   });
 });

@@ -19,7 +19,9 @@ import {
   UIModelMetadata,
   UIPropMetadata,
   IPagedComponentProperties,
+  ResolvedFieldDefinition,
   UIVisibilityContext,
+  UIVisibilityProps,
   UIVisibilityResolution,
 } from "./types";
 import { RenderingError } from "./errors";
@@ -28,7 +30,9 @@ import {
   evaluateVisibility,
   hasLegacyHidden,
   PROPERTY_VISIBILITY_GATES_KEY,
+  resolveAuthoredHidden,
   resolveTargetVisibility,
+  resolveVisibilityProps,
 } from "./visibility";
 import { Constructor, Metadata } from "@decaf-ts/decoration";
 import {
@@ -326,41 +330,85 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
   }
 
   /**
-   * @description Converts a model to a field definition.
+   * @description Computes the single contract-v2 visibility payload once.
+   * @summary Combines the gate resolution with the authored `hidden` value,
+   * resolving a mapper function exactly once for this render pass. The engine
+   * stores only the resulting boolean at `props.visibility.hidden`; the authored
+   * value is left untouched and no consumer re-evaluates it.
+   *
+   * @param {UIVisibilityResolution} resolution - Gate resolution for the
+   * current render context.
+   * @param {unknown} authoredHidden - The authored `props.hidden` value.
+   * @param {UIVisibilityContext} context - The full render context.
+   * @returns {UIVisibilityProps} The resolved `{ hidden: boolean }` payload.
+   * @protected
+   */
+  protected visibilityFor(
+    resolution: UIVisibilityResolution,
+    authoredHidden: unknown,
+    context: UIVisibilityContext
+  ): UIVisibilityProps {
+    return resolveVisibilityProps(
+      resolution,
+      resolveAuthoredHidden(authoredHidden, context)
+    );
+  }
+
+  /**
+   * @description Converts a model to a resolved field definition.
    * @summary Processes a model instance, extracting UI-related metadata and validation rules to create a field definition.
+   * Contract v2: the returned definition carries a fully resolved, boolean
+   * {@link UIVisibilityProps} at `props.visibility`, written exactly once for
+   * this render pass from the gate resolution and the authored `props.hidden`
+   * value. Consumers read `props.visibility.hidden` and never re-evaluate the
+   * authored value.
    *
    * @template M Type extending Model
    * @template T Type referencing the specific Rendering engine field properties/inputs
    * @param {M} model - The model instance to convert.
    * @param {Record<string, unknown>} [globalProps={}] - Global properties to apply to all child elements.
    * @param {boolean} [generateId=true] - Flag indicating whether to populate the rendererId property.
-   * @returns {FieldDefinition<T>} A field definition object representing the UI structure of the model.
+   * @returns {ResolvedFieldDefinition<T>} A field definition whose `props.visibility.hidden` is resolved for this render context.
    * @throws {RenderingError} If no UI definitions are set for the model or if there are invalid decorators.
    *
    * @mermaid
    * sequenceDiagram
+   *  autonumber
    *  participant C as Client
    *  participant RE as RenderingEngine
    *  participant R as Reflection
    *  participant M as Model
    *  C->>RE: toFieldDefinition(model, globalProps)
+   *  activate RE
    *  RE->>R: getMetadata(UIKeys.UIMODEL, model.constructor)
+   *  activate R
    *  R-->>RE: UIModelMetadata
+   *  deactivate R
    *  RE->>R: getAllPropertyDecorators(model, UIKeys.REFLECT)
+   *  activate R
    *  R-->>RE: Record<string, DecoratorMetadata[]>
+   *  deactivate R
    *  RE->>R: getAllPropertyDecorators(model, ValidationKeys.REFLECT)
+   *  activate R
    *  R-->>RE: Record<string, DecoratorMetadata<ValidationMetadata>[]>
+   *  deactivate R
    *  loop For each property
+   *    RE->>M: read decorated property value
+   *    activate M
+   *    M-->>RE: value
+   *    deactivate M
    *    RE->>RE: Process UI decorators
    *    RE->>RE: Apply validation rules
    *  end
-   *  RE-->>C: FieldDefinition<T>
+   *  RE->>RE: Resolve visibility once into props.visibility.hidden
+   *  RE-->>C: ResolvedFieldDefinition<T>
+   *  deactivate RE
    */
   protected toFieldDefinition<M extends Model>(
     model: M,
     globalProps: Record<string, unknown> = {},
     generateId: boolean = true
-  ): FieldDefinition<T> {
+  ): ResolvedFieldDefinition<T> {
     const { inheritProps, ...globalPropsWithoutInherits } = globalProps;
     globalProps = globalPropsWithoutInherits;
 
@@ -390,14 +438,21 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     );
 
     if (!classVisibility.renderSatisfied) {
+      const stubVisibility = this.visibilityFor(
+        classVisibility,
+        (props as Record<string, unknown> | undefined)?.hidden,
+        visibilityContext
+      );
       return {
         tag,
         props: Object.assign({}, props, globalProps, {
           handlers: handlers || {},
-        }) as T & FieldProperties,
+          visibility: stubVisibility,
+          hideSatisfied: !stubVisibility.hidden,
+        }) as T & FieldProperties & { visibility: UIVisibilityProps },
         renderSatisfied: false,
-        hideSatisfied: classVisibility.hideSatisfied,
-      } as FieldDefinition<T>;
+        hideSatisfied: !stubVisibility.hidden,
+      } as ResolvedFieldDefinition<T>;
     }
 
     const uiDecorators = Model.uiPropertiesOf(
@@ -551,6 +606,9 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                 childrenGlobalProps,
                 false
               );
+              const childVisibility = (
+                childDefinition.props as FieldProperties
+              ).visibility as UIVisibilityProps;
               const { inheritProps } = childrenGlobalProps;
               if (inheritProps)
                 childDefinition.props = Object.assign(
@@ -558,12 +616,10 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                   childDefinition.props,
                   inheritProps.props || {}
                 );
-              if (hideDenied) {
-                childDefinition.hideSatisfied = false;
-                childDefinition.props.hideSatisfied = false;
-                if (!Array.isArray(childDefinition.props.hidden))
-                  childDefinition.props.hidden = true;
-              }
+              const resolvedHidden = hideDenied || childVisibility.hidden;
+              childDefinition.props.visibility = { hidden: resolvedHidden };
+              childDefinition.props.hideSatisfied = !resolvedHidden;
+              childDefinition.hideSatisfied = !resolvedHidden;
               children.push(
                 childDefinition as FieldDefinition<Record<string, any>>
               );
@@ -677,12 +733,15 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                   model[key as keyof M],
                   childDefinition.props[UIKeys.FORMAT]
                 );
-                if (hideDenied) {
-                  childDefinition.hideSatisfied = false;
-                  childDefinition.props.hideSatisfied = false;
-                  if (!Array.isArray(childDefinition.props.hidden))
-                    childDefinition.props.hidden = true;
-                }
+                const elementVisibility = this.visibilityFor(
+                  fieldVisibility,
+                  (childDefinition.props as FieldProperties).hidden,
+                  visibilityContext
+                );
+                childDefinition.props.visibility = elementVisibility;
+                childDefinition.props.hideSatisfied =
+                  !elementVisibility.hidden;
+                childDefinition.hideSatisfied = !elementVisibility.hidden;
                 children.push(childDefinition);
               } else {
               const child = children.find(
@@ -733,23 +792,29 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     });
 
     children = this.sortChildrenByOrder(children);
-    const result: FieldDefinition<T> = {
+
+    const rootVisibility = this.visibilityFor(
+      classVisibility,
+      (globalProps as Record<string, unknown>).hidden,
+      visibilityContext
+    );
+    globalProps = Object.assign({}, globalProps, {
+      visibility: rootVisibility,
+      hideSatisfied: !rootVisibility.hidden,
+    });
+
+    const result: ResolvedFieldDefinition<T> = {
       tag: tag,
       item: childProps as UIListItemElementMetadata,
-      props: globalProps as T & FieldProperties & IPagedComponentProperties,
+      props: globalProps as T &
+        FieldProperties &
+        IPagedComponentProperties & { visibility: UIVisibilityProps },
       children: children?.length
         ? (children as FieldDefinition<any>[])
         : undefined,
       renderSatisfied: classVisibility.renderSatisfied,
-      hideSatisfied: classVisibility.hideSatisfied,
+      hideSatisfied: !rootVisibility.hidden,
     };
-
-    if (!classVisibility.hideSatisfied) {
-      (result.props as FieldProperties).hideSatisfied = false;
-      if (!Array.isArray((result.props as FieldProperties).hidden)) {
-        (result.props as FieldProperties).hidden = true;
-      }
-    }
 
     if (generateId) result.rendererId = generateUIModelID(model);
     return result;

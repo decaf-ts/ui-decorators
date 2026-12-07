@@ -172,6 +172,21 @@ class User extends Model {
 
 When rendering, pass the active namespace as `globalProps.namespace` or `globalProps.namespaces`. The rendering engine filters fields that use `hideFor`, `showFor`, or `renderIf` against those namespaces.
 
+The decorators above only author visibility metadata. The rendering engine resolves that metadata once per render pass and exposes the result through the contract v2 payload, `props.visibility.hidden`. When you render a field definition -- for example inside a custom rendering engine -- read that key:
+
+```typescript
+const fieldDef = engine.toFieldDefinition(model, globalProps);
+const isHidden = fieldDef.props.visibility.hidden; // authoritative boolean
+```
+
+Do not branch on the deprecated keys:
+
+- `props.hidden` is authored metadata (`boolean | CrudOperationKeys[] | string | (ctx) => boolean`) that the engine leaves verbatim. It is not a resolved decision and is scheduled for removal in contract v3.
+- `props.hideSatisfied` (and `FieldDefinition.hideSatisfied`) is a deprecated mirror of `!props.visibility.hidden`; it is never an input to an engine decision and is scheduled for removal in contract v3.
+- `fieldDef.renderSatisfied === false` is a different outcome: the definition was omitted. `visibility.hidden === true` keeps the definition in the tree.
+
+`UI_VISIBILITY_CONTRACT_VERSION` and `UI_VISIBILITY_CONTRACT_FIXTURE_HASH` are exported for consumers that verify the shared contract fixture (`tests/contract/ui-visibility.contract.json`).
+
 ### Rendering Lists of Models
 
 You can render lists of models using the `@uilistmodel` and `@uilistprop` decorators:
@@ -250,13 +265,17 @@ class ReactRenderingEngine extends RenderingEngine<ReactElement> {
 
   // Helper method to create React elements
   private createReactElement(fieldDef: FieldDefinition<ReactElement>): ReactElement {
+    // Contract v2: read the resolved visibility decision, never `props.hidden`.
+    const hidden = fieldDef.props.visibility?.hidden ?? false;
+
     // Implementation would use React.createElement or JSX
     // This is just a placeholder
     return {
       type: fieldDef.tag,
       props: {
         ...fieldDef.props,
-        children: fieldDef.children?.map(child => this.createReactElement(child))
+        'aria-hidden': hidden,
+        children: fieldDef.children?.map(child => this.createReactElement(child)),
       }
     };
   }

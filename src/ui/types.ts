@@ -40,7 +40,60 @@ export interface FieldDefinition<T = void> {
   col?: number | string[];
   row?: number | string[];
   renderSatisfied?: boolean;
+  /**
+   * @description Transitional mirror of `!props.visibility.hidden` on engine
+   * output.
+   * @summary **Deprecated in contract v2.** Kept on rendered definitions only so
+   * callers that have not migrated can still read the legacy flag. It is never
+   * an input to an engine decision; consumers should read
+   * `props.visibility.hidden` instead. Scheduled for removal in contract v3.
+   * @deprecated Read `props.visibility.hidden` instead.
+   * @type {boolean}
+   */
   hideSatisfied?: boolean;
+}
+
+/**
+ * @description A field definition returned by the visibility engine.
+ * @summary Contract v2 guarantees that every definition the engine returns
+ * carries a fully resolved, boolean `props.visibility.hidden` in addition to
+ * the legacy optional {@link FieldProperties.visibility}. Consumers must read
+ * `props.visibility.hidden` and must not branch on `props.hidden`.
+ *
+ * @interface ResolvedFieldDefinition
+ * @extends FieldDefinition
+ * @template T Additional properties type (defaults to void)
+ * @memberOf module:ui-decorators
+ *
+ * @property {T} props - The field properties, always carrying a resolved
+ * {@link UIVisibilityProps} at `props.visibility`.
+ */
+export interface ResolvedFieldDefinition<T = void> extends FieldDefinition<T> {
+  props: T & FieldProperties & { visibility: UIVisibilityProps };
+}
+
+/**
+ * @description Resolved UI visibility for a single render pass.
+ * @summary Contract v2 (`UI_VISIBILITY_CONTRACT_VERSION`). `hidden` is the one
+ * authoritative visibility decision a UI consumer may read for a rendered
+ * definition: the engine computes it once, with the full operation, namespace
+ * and feature-flag context, before returning the definition to any consumer.
+ *
+ * @interface UIVisibilityProps
+ * @memberOf module:ui-decorators
+ *
+ * @property {boolean} hidden - `true` when the definition must be hidden for
+ * this render; always a boolean on engine output.
+ */
+export interface UIVisibilityProps {
+  /**
+   * @description The resolved visibility decision for this render pass.
+   * @summary `true` when the definition must be hidden for the active
+   * operation / namespace / feature-flag context. Always a boolean on engine
+   * output; UI consumers must read this key and never branch on `props.hidden`.
+   * @type {boolean}
+   */
+  hidden: boolean;
 }
 
 /**
@@ -57,7 +110,7 @@ export interface FieldDefinition<T = void> {
  * @property {string} childOf - The parent path of the immediate parent field, if nested
  * @property {string} type - The type of the field (e.g., 'text', 'number')
  * @property {string|number|Date} value - The current value of the field
- * @property {boolean} [hidden] - Whether the field is hidden
+ * @property {boolean|Array|string|function} [hidden] - **Deprecated in contract v2.** Authored visibility metadata (`true`/`false`, a `CrudOperationKeys[]` from `@hidden`/`@hideOn`, a string, or a mapper function); authored only and never consulted by a UI consumer. The engine leaves it verbatim and never resolves it into a boolean; read `visibility.hidden` instead. Removed in contract v3.
  * @property {boolean} [disabled] - Whether the field is disabled
  * @property {boolean} [required] - Whether the field is required
  * @property {boolean} [readonly] - Whether the field is read-only
@@ -81,25 +134,23 @@ export interface FieldProperties {
   childOf?: string;
   type: string;
   value: string | number | Date | string[] | number[] | Date[];
+  hidden?: boolean | CrudOperationKeys[] | string | ((ctx: unknown) => boolean);
   /**
-   * @description Declarative hidden metadata supplied by the model/decorators.
-   * @summary Canonical `props.hidden` contract (Variant A): this key keeps the
-   * legacy shape authored by the model (`true`/`false`, an operations array
-   * from `@hidden`/`@hideOn`, a string, or a mapper function). The visibility
-   * engine must never rewrite an operations array into a boolean; the resolved
-   * per-render decision lives on {@link FieldProperties.hideSatisfied}.
-   * Consumers that only understand the legacy shape can keep treating an array
-   * as `hidden.includes(operation)` and a boolean as an unconditional flag.
+   * @description The single resolved visibility decision for this render pass.
+   * @summary Contract v2. The visibility engine computes `visibility.hidden`
+   * once, with the full operation / namespace / feature-flag context, before a
+   * definition is handed to a consumer. It is required on engine output and
+   * optional on hand-authored definitions. This is the only visibility key a
+   * UI consumer may read.
+   * @type {UIVisibilityProps}
    */
-  hidden?: boolean | CrudOperationKeys[];
+  visibility?: UIVisibilityProps;
   /**
-   * @description Resolved visibility decision for the current render context.
-   * @summary `false` means the field is hidden for the active operation /
-   * namespace / feature-flag context; `true` (or absent) means it is visible.
-   * This is the authoritative decision produced by the visibility engine and
-   * is mirrored on `FieldDefinition.hideSatisfied`. It is exposed alongside —
-   * not instead of — the legacy `props.hidden` metadata so consumers never need
-   * to infer visibility from a possibly-array-valued `hidden`.
+   * @description Transitional mirror of `!visibility.hidden`.
+   * @summary **Deprecated in contract v2.** Retained only as a backwards
+   * compatible mirror for callers not yet migrated; it is never an input to an
+   * engine decision. Scheduled for removal in contract v3.
+   * @deprecated Read {@link FieldProperties.visibility} instead.
    * @type {boolean}
    */
   hideSatisfied?: boolean;
