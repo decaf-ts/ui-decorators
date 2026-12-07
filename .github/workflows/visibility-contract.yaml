@@ -1,0 +1,94 @@
+name: "UI Visibility Contract Gate"
+
+# Producer side of the ui-decorators <-> for-angular visibility contract
+# guardrail (DECAF-895 / SAA-3062).
+#
+# Fails when the shipped fixture SHA-256 no longer matches
+# UI_VISIBILITY_CONTRACT_FIXTURE_HASH, when fixture.contractVersion differs from
+# UI_VISIBILITY_CONTRACT_VERSION, when the contract-v2 resolution API is missing,
+# or (release mode) when for-angular's declared range does not accept this
+# package version. A fixture/contract change must bump the version and update
+# the consumer range together.
+#
+# publish-on-release.yaml calls this before publishing, so a contract bump
+# cannot ship without a matching consumer range.
+
+on:
+  workflow_call:
+    inputs:
+      check-consumer:
+        description: "Fail when for-angular's declared range does not accept this version."
+        required: false
+        type: boolean
+        default: false
+      consumer-url:
+        description: "for-angular package.json URL used for the consumer range check."
+        required: false
+        type: string
+        default: "https://raw.githubusercontent.com/decaf-ts/for-angular/master/package.json"
+      node-version:
+        description: "Node.js version."
+        required: false
+        type: string
+        default: "22"
+  pull_request:
+    paths:
+      - "package.json"
+      - "package-lock.json"
+      - "src/ui/visibility-contract.ts"
+      - "src/ui/visibility.ts"
+      - "tests/contract/**"
+      - "tests/unit/ui-visibility-contract.test.ts"
+      - "scripts/check-ui-visibility-contract.mjs"
+      - ".github/workflows/visibility-contract.yaml"
+  workflow_dispatch:
+    inputs:
+      check_consumer:
+        description: "Also require for-angular's declared range to accept this version."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ui-visibility-contract-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout ui-decorators
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version || '22' }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Build
+        run: npm run build
+
+      - name: Contract version / fixture hash gate
+        env:
+          # Route workflow inputs through env so they are never interpolated as
+          # live shell text (SAA-3117 F2 expression-injection hardening).
+          CHECK_CONSUMER: ${{ inputs.check-consumer || inputs.check_consumer || false }}
+          CONSUMER_URL: ${{ inputs.consumer-url || 'https://raw.githubusercontent.com/decaf-ts/for-angular/master/package.json' }}
+        run: |
+          if [ "$CHECK_CONSUMER" = "true" ]; then
+            node scripts/check-ui-visibility-contract.mjs \
+              --consumer-url "$CONSUMER_URL" \
+              --require-consumer
+          else
+            node scripts/check-ui-visibility-contract.mjs
+          fi
+
+      - name: Shared fixture matrix (producer)
+        run: npm run test:contract

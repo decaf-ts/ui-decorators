@@ -57,6 +57,8 @@ The following npm scripts are available for development:
 - `test:integration` - runs it tests;
 - `test:all` - runs all tests;
 - `test:circular` - tests for circular dependencies;
+- `test:contract` - runs the shared `tests/contract` visibility scenario matrix against the built package;
+- `contract:check` - verifies the shipped fixture SHA-256, `UI_VISIBILITY_CONTRACT_VERSION`, the contract-v2 resolution API, and (with `--require-consumer`) that for-angular's declared range accepts this version;
 - `coverage` - runs all tests, calculates coverage (html/csv), generates a test report (HTML and junit) and generates badges for readme;
 - `prepare-pr`: same as prepare-release,
 - `lint` - runs es lint on the code folder;
@@ -94,6 +96,8 @@ Preconfigured Jest based testing:
 - `npm run test:all` - include a dist/bundle test under `tests/bundling` (helps with circular dependencies dist test);
 - `npm run test:bundling` - integration tests under the `tests/integration` folder;
 - `npm run test:circular` - stores coverage results under `workdocs/coverage`;
+- `npm run test:contract` - runs `tests/unit/ui-visibility-contract.test.ts`, the producer side of the shared contract-v2 fixture matrix;
+- `npm run contract:check` - reproduces the `visibility-contract.yaml` gate. Run it after `npm run build`; add `-- --consumer ../for-angular` (or `-- --consumer-url <url> --require-consumer`) to include the consumer-range check that release mode enforces;
 - `npm run coverage` - stores coverage & test reports under `workdocs/reports`;
 - Coverage and test results will become part of exported docs;
 - ignores `cli.ts` from coverage since that is an executable file;
@@ -145,6 +149,7 @@ The template comes with ci/cd for :
   - pages: builds the documentation and deploys to GitHub pages
   - release-on-tag: issues a release when the tag does not contain `-no-ci` string
   - publish-on-release: publishes to package registry (following the release) when the tag does not contain the `-no-ci` string
+  - visibility-contract: runs on contract-related PRs, and `publish-on-release` calls it as the `contract-gate` job before publishing; a fixture-hash/version drift or a consumer range that rejects this version blocks the release
   - Requires Variables:
     - CONSECUTIVE_ACTION_TRIGGER: secret to enable actions to trigger other actions;
     - NPM_TOKEN: npm registry token

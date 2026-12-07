@@ -187,6 +187,13 @@ Do not branch on the deprecated keys:
 
 `UI_VISIBILITY_CONTRACT_VERSION` and `UI_VISIBILITY_CONTRACT_FIXTURE_HASH` are exported for consumers that verify the shared contract fixture (`tests/contract/ui-visibility.contract.json`).
 
+Run `npm run contract:check` after `npm run build` to verify the shipped fixture
+hash, `UI_VISIBILITY_CONTRACT_VERSION` and the contract-v2 resolution API
+locally; add `-- --consumer ../for-angular` to include the consumer-range check.
+`publish-on-release.yaml` runs `visibility-contract.yaml` as the `contract-gate`
+job before `npm publish`, so a contract bump without a matching for-angular range
+cannot ship.
+
 ### Rendering Lists of Models
 
 You can render lists of models using the `@uilistmodel` and `@uilistprop` decorators:

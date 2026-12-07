@@ -53,6 +53,8 @@
     "test:unit": "jest --testPathPatterns=\"/tests/unit\" --passWithNoTests --detectOpenHandles",
     "test:integration": "jest --testPathPatterns=\"/tests/(integration)\" --passWithNoTests --detectOpenHandles",
     "test:all": "jest --testPathPatterns=\"/tests\" --passWithNoTests --detectOpenHandles",
+    "test:contract": "jest tests/unit/ui-visibility-contract.test.ts --runInBand",
+    "contract:check": "node scripts/check-ui-visibility-contract.mjs",
     "test:circular": "dpdm -T --no-warning --no-tree ./src/index.ts",
     "coverage": "rimraf ./workdocs/reports/data/*.json && npm run test:all -- --coverage --config=./workdocs/reports/jest.coverage.config.cjs",
     "lint": "eslint .",
@@ -85,6 +87,7 @@
   "files": [
     "lib",
     "dist",
+    "tests/contract",
     "workdocs/assets/slogans.json"
   ],
   "keywords": [

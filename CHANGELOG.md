@@ -46,6 +46,21 @@ Shared contract fixture:
   Changing the fixture without updating the hash (and bumping the contract
   version when semantics change) is a contract test failure in both packages.
 
+Release/contract guardrail (SAA-3062):
+
+- The package ships `tests/contract/ui-visibility.contract.json` (contract v2)
+  so consumers can verify `UI_VISIBILITY_CONTRACT_FIXTURE_HASH` from a registry
+  install, not only from the umbrella workspace.
+- `visibility-contract.yaml` gates every PR and publish on the fixture hash,
+  `UI_VISIBILITY_CONTRACT_VERSION`, and the contract-v2 resolution API. In
+  release mode it also requires the consumer's declared range to accept this
+  package version.
+- **Consumer coupling:** `@decaf-ts/for-angular@1.2.0` declares
+  `@decaf-ts/ui-decorators: ^1.4.0` and cross-references contract v2. A contract
+  bump without the matching for-angular range update fails both packages'
+  gates, and for-angular cannot publish until its packed compat matrix runs
+  against this build.
+
 Deprecation path:
 
 - **1.4.x** — emit `visibility`; keep authored `hidden` and mirrored
