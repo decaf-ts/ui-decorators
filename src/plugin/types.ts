@@ -311,10 +311,12 @@ export interface PluginEventBus {
 export interface PluginContributionRegistry {
   /**
    * @description Registers any contribution; the kind is taken from its field.
-   * @param {PluginContribution} contribution Contribution to register.
+   * @param {AnyPluginContribution} contribution Contribution to register.
    * @returns {PluginDisposable} Callback that unregisters the contribution.
    */
-  register(contribution: PluginContribution): PluginDisposable;
+  register(contribution: AnyPluginContribution): PluginDisposable;
+  /** Optional open-kind registry describing the kinds the host accepts. */
+  readonly kinds?: ContributionKindRegistry;
   /**
    * @description Registers a panel contribution.
    * @param {PanelContribution} contribution Panel to register.
@@ -373,6 +375,8 @@ export interface PluginContext {
   readonly bus: PluginEventBus;
   /** Registry for panels, pages, flow steps, themes, locales, and generators. */
   readonly registry: PluginContributionRegistry;
+  /** Open-kind registry describing the contribution kinds the host accepts. */
+  readonly kinds?: ContributionKindRegistry;
   /**
    * @description Registers a cleanup effect.
    * @param {PluginDisposable} dispose Callback invoked when the plugin unloads.
@@ -442,4 +446,111 @@ export interface PluginBundle {
    * @returns {void | Promise<void>} Resolves once registration completes.
    */
   register(context: PluginContext): void | Promise<void>;
+}
+
+/**
+ * @description Generic, open contribution envelope for downstream kinds.
+ * @summary The base contract ships six UI contribution kinds. Domain kinds
+ * (command, board source, inspector tab, chat card, and so on) are defined by
+ * downstream packages and carried through this envelope: a stable `kind`
+ * string, an `id`, and a kind-specific `data` payload. Hosts that do not know
+ * a kind keep the envelope inert instead of failing.
+ *
+ * @interface
+ * @template K Contribution kind discriminator.
+ * @template P Kind-specific payload shape.
+ * @memberOf module:ui-decorators.plugin
+ */
+export interface Contribution<
+  K extends string = string,
+  P = Record<string, unknown>
+> {
+  /** Open contribution kind; validated against a {@link ContributionKindRegistry}. */
+  readonly kind: K;
+  /** Stable identifier, unique per contribution kind within a plugin. */
+  id: string;
+  /** Identifier of the plugin that contributed this entry. */
+  pluginId?: string;
+  /** Optional ordering hint; lower values are applied earlier. */
+  order?: number;
+  /** Kind-specific payload. */
+  data: P;
+}
+
+/**
+ * @description A contribution envelope with an unbounded payload.
+ * @typedef {Contribution<string, Record<string, unknown>>} OpenContribution
+ * @memberOf module:ui-decorators.plugin
+ */
+export type OpenContribution = Contribution<string, Record<string, unknown>>;
+
+/**
+ * @description Any contribution a host may receive.
+ * @summary Union of the six base UI contributions and the open {@link
+ * OpenContribution} envelope. Hosts register these through
+ * {@link PluginContributionRegistry.register} and skip envelopes whose kind is
+ * not in their {@link ContributionKindRegistry}.
+ * @typedef {PluginContribution | OpenContribution} AnyPluginContribution
+ * @memberOf module:ui-decorators.plugin
+ */
+export type AnyPluginContribution = PluginContribution | OpenContribution;
+
+/**
+ * @description Descriptor of one contribution kind a host accepts.
+ * @summary Kinds are registered as data. The six base UI kinds are registered
+ * by default; downstream packages register their domain kinds. An unregistered
+ * kind is inert: the host stores or ignores the envelope without erroring.
+ * @interface
+ * @memberOf module:ui-decorators.plugin
+ */
+export interface ContributionKindDefinition<K extends string = string> {
+  /** Kind discriminator. */
+  readonly kind: K;
+  /** Contract version of this kind; defaults to {@link PLUGIN_API_VERSION}. */
+  readonly version?: number;
+  /** Whether the kind is one of the six base UI kinds. */
+  readonly base?: boolean;
+  /** Optional human-readable description of the kind. */
+  readonly description?: string;
+}
+
+/**
+ * @description Registry of the contribution kinds a host accepts.
+ * @summary Tracks known kind descriptors and partitions incoming
+ * contributions into known versus inert. Unknown kinds never throw; they are
+ * reported as inert so hosts can skip them.
+ * @interface
+ * @memberOf module:ui-decorators.plugin
+ */
+export interface ContributionKindRegistry {
+  /**
+   * @description Registers or replaces a contribution kind descriptor.
+   * @param {ContributionKindDefinition} definition Kind to register.
+   * @returns {PluginDisposable} Callback that restores the previous entry.
+   */
+  register(definition: ContributionKindDefinition): PluginDisposable;
+  /**
+   * @description Registers several kind descriptors at once.
+   * @param {ContributionKindDefinition[]} definitions Kinds to register.
+   * @returns {PluginDisposable} Callback that restores every previous entry.
+   */
+  registerMany(definitions: ContributionKindDefinition[]): PluginDisposable;
+  /** @description Reports whether a kind is registered. */
+  has(kind: string): boolean;
+  /** @description Resolves a registered kind descriptor, if any. */
+  resolve(kind: string): ContributionKindDefinition | undefined;
+  /** @description Registered kind names, sorted. */
+  kinds(): string[];
+  /** @description Reports whether a kind is unregistered (inert). */
+  isInert(kind: string): boolean;
+  /**
+   * @description Splits contributions into registered and inert groups.
+   * @template T Contribution type.
+   * @param {T[]} contributions Contributions to partition.
+   * @returns {Object} Partitioned contributions as `{ known, inert }`.
+   */
+  partition<T extends AnyPluginContribution>(contributions: T[]): {
+    known: T[];
+    inert: T[];
+  };
 }
