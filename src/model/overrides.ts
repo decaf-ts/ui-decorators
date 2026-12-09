@@ -15,7 +15,7 @@ import {
   evaluateVisibility,
   getUIAttributeKey,
   getVisibilityGates,
-  hasLegacyHidden,
+  hasHiddenMetadata,
   isFeatureFlagGate,
   RenderingError,
   UIElementMetadata,
@@ -107,7 +107,7 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   prop: string
 ): boolean {
   return (
-    hasLegacyHidden(model, prop) ||
+    hasHiddenMetadata(model, prop) ||
     getVisibilityGates(model, prop).some(
       (gate) => gate.kind === "hide" && !isFeatureFlagGate(gate)
     )
@@ -119,13 +119,13 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   prop: string,
   op?: CrudOperationKeys
 ): CrudOperationKeys[] | boolean {
-  const legacy = Metadata.get(
+  const authoredHidden = Metadata.get(
     model,
     getUIAttributeKey(prop, UIKeys.HIDDEN)
   ) as CrudOperationKeys[] | undefined;
   const gates = getVisibilityGates(model, prop);
   if (!op) {
-    if (legacy) return legacy;
+    if (authoredHidden) return authoredHidden;
     if (!gates.length) return false;
     return gates.some(
       (gate) => gate.kind === "hide" && !isFeatureFlagGate(gate)

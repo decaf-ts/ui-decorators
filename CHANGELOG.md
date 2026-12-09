@@ -3,6 +3,53 @@
 All notable changes to `@decaf-ts/ui-decorators` are recorded here. This
 package follows semantic versioning.
 
+## Unreleased
+
+### UI visibility interface
+
+`ui-decorators` now owns one tight visibility interface; rendering engines
+implement it against these types. There is no contract version, shared fixture
+or `contract:check` gate.
+
+Output contract:
+
+- `props.visibility.hidden: boolean` is the only visibility decision a
+  consumer may read, on the root and on every child.
+- Authored `hidden` (`boolean | CrudOperationKeys[] | string | mapper`) is an
+  input. The engine resolves it once and strips it from engine output.
+- `hideSatisfied` (`props.hideSatisfied` and `FieldDefinition.hideSatisfied`) is
+  removed.
+- `ResolvedFieldDefinition.children` is `ResolvedFieldDefinition<T>[]`, so the
+  contract is recursive at the type level as well.
+
+Authoring:
+
+- Decorator metadata and mechanics are unchanged:
+  - `@hideOn` / `@hidden` author `UIKeys.HIDDEN` (the operations array) plus a
+    hide gate; the definition stays in the tree with
+    `props.visibility.hidden === true`.
+  - `@hideFor` authors `UIKeys.HIDE_FOR` plus a hide gate.
+  - `@showFor` authors `UIKeys.SHOW_FOR` plus a show gate.
+  - `@renderIf` is the `@showFor` alias: it authors `UIKeys.SHOW_FOR` (not
+    `UIKeys.RENDER_IF`) and a show gate; a denied namespace sets
+    `renderSatisfied === false`, so the definition is omitted, not merely
+    hidden.
+  `getDecoratorVisibilityGates` and `hasHiddenMetadata` read this metadata and
+  feed `resolveTargetVisibility` alongside registered gates.
+- The visibility-gate UI-definition requirement now accepts `@uichild` as well
+  as `@uielement` (any single UI definition on the gated property).
+- `Model.uiIsHidden` / `Model.uiIsHiddenOn` are unchanged and still read both
+  authored decorator metadata and registered gates.
+
+Removed:
+
+- `UI_VISIBILITY_CONTRACT_VERSION`, `UI_VISIBILITY_CONTRACT_FIXTURE_PATH`,
+  `UI_VISIBILITY_CONTRACT_FIXTURE_HASH` and `src/ui/visibility-contract.ts`.
+- `tests/contract/`, the fixture-driven `ui-visibility-contract` test, the
+  `test:contract` / `contract:check` npm scripts, `scripts/check-ui-visibility-contract.mjs`
+  and the `visibility-contract` workflow (including the `contract-gate` job in
+  `publish-on-release.yaml`).
+
 ## 1.4.0 — UI visibility contract v2 (DECAF-895)
 
 **Contract version:** `UI_VISIBILITY_CONTRACT_VERSION = 2`

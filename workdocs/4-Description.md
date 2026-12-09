@@ -34,16 +34,19 @@ The abstract `RenderingEngine` class provides the foundation for implementing re
 - **Engine Management**: Registers and retrieves rendering engine implementations
 - **Extensibility**: Can be extended to support any UI framework or rendering strategy
 
-#### Visibility Contract (v2)
+#### Visibility Interface
 
 The rendering engine resolves visibility exactly once per render pass and publishes a single authoritative decision at `props.visibility.hidden`:
 
-- **`props.visibility = { hidden: boolean }` (contract v2)** — the only visibility decision a UI consumer may read. It is resolved from the full render context: CRUD `operation`, `namespace`/`namespaces`, feature flags and `evaluateFlag`. `true` keeps the definition in the render tree but hides it; `false` renders it normally.
-- **`props.hidden` (deprecated)** — authored metadata only (`boolean | CrudOperationKeys[] | string | (ctx) => boolean`). The engine leaves the authored value verbatim and never writes a resolved boolean into it; a UI consumer must not branch on this key. Scheduled for removal in contract v3.
-- **`props.hideSatisfied` / `FieldDefinition.hideSatisfied` (deprecated)** — a transitional mirror of `!props.visibility.hidden`. It is never an input to an engine decision and is scheduled for removal in contract v3.
+- **`props.visibility = { hidden: boolean }`** — the only visibility decision a UI consumer may read. It is resolved from the full render context: CRUD `operation`, `namespace`/`namespaces`, feature flags and `evaluateFlag`. `true` keeps the definition in the render tree but hides it; `false` renders it normally. It is present on the root and on every child.
+- **`props.hidden` (authored input only)** — `boolean | CrudOperationKeys[] | string | (ctx) => boolean`, resolved once into `visibility.hidden` and stripped from engine output. It is not part of the emitted contract.
+- **`hideSatisfied`** — removed. Neither `props` nor `FieldDefinition` exposes a mirror.
 - **`FieldDefinition.renderSatisfied === false`** — a distinct outcome from hidden: the definition is omitted entirely (used by `showFor`/`renderIf` show gates), whereas `visibility.hidden === true` keeps the definition in the tree (form participation still follows `includeHidden`).
 
-The contract version (`UI_VISIBILITY_CONTRACT_VERSION`, currently `2`) and the shared fixture hash (`UI_VISIBILITY_CONTRACT_FIXTURE_HASH`) are exported from the package entrypoint. Consumer packages verify the shared `tests/contract/ui-visibility.contract.json` fixture against both values.
+`ui-decorators` owns this interface: the decorators, `resolveAuthoredHidden`,
+`resolveVisibilityProps` and `ResolvedFieldDefinition`. Rendering engines
+(`for-angular`, `for-react`, `for-react-native`) implement it against those
+types; there is no contract version or shared fixture.
 
 #### Integration with Validation
 

@@ -28,7 +28,8 @@ import { RenderingError } from "./errors";
 import { formatByType, generateUIModelID } from "./utils";
 import {
   evaluateVisibility,
-  hasLegacyHidden,
+  getVisibilityGates,
+  hasHiddenMetadata,
   PROPERTY_VISIBILITY_GATES_KEY,
   resolveAuthoredHidden,
   resolveTargetVisibility,
@@ -193,7 +194,9 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     ].filter(Boolean) as UIClassMetadata[];
   }
 
-  private sortChildrenByOrder(children: FieldDefinition<any>[] = []) {
+  private sortChildrenByOrder<C extends FieldDefinition<any>>(
+    children: C[] = []
+  ): C[] {
     return children.sort((a, b) => {
       const aOrder = a.props?.order ?? 0;
       const bOrder = b.props?.order ?? 0;
@@ -330,7 +333,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
   }
 
   /**
-   * @description Computes the single contract-v2 visibility payload once.
+   * @description Computes the single visibility payload once.
    * @summary Combines the gate resolution with the authored `hidden` value,
    * resolving a mapper function exactly once for this render pass. The engine
    * stores only the resulting boolean at `props.visibility.hidden`; the authored
@@ -357,11 +360,11 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
   /**
    * @description Converts a model to a resolved field definition.
    * @summary Processes a model instance, extracting UI-related metadata and validation rules to create a field definition.
-   * Contract v2: the returned definition carries a fully resolved, boolean
+   * The returned definition carries a fully resolved, boolean
    * {@link UIVisibilityProps} at `props.visibility`, written exactly once for
-   * this render pass from the gate resolution and the authored `props.hidden`
-   * value. Consumers read `props.visibility.hidden` and never re-evaluate the
-   * authored value.
+   * this render pass from the gate resolution and the authored `hidden` input.
+   * The authored input is stripped from engine output. Consumers read
+   * `props.visibility.hidden` and never re-evaluate the authored value.
    *
    * @template M Type extending Model
    * @template T Type referencing the specific Rendering engine field properties/inputs
@@ -443,15 +446,16 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
         (props as Record<string, unknown> | undefined)?.hidden,
         visibilityContext
       );
+      const stubProps = Object.assign({}, props, globalProps, {
+        handlers: handlers || {},
+        visibility: stubVisibility,
+      }) as T & FieldProperties & { visibility: UIVisibilityProps };
+      // Authored `hidden` is an input, never part of engine output.
+      delete (stubProps as Record<string, unknown>)["hidden"];
       return {
         tag,
-        props: Object.assign({}, props, globalProps, {
-          handlers: handlers || {},
-          visibility: stubVisibility,
-          hideSatisfied: !stubVisibility.hidden,
-        }) as T & FieldProperties & { visibility: UIVisibilityProps },
+        props: stubProps,
         renderSatisfied: false,
-        hideSatisfied: !stubVisibility.hidden,
       } as ResolvedFieldDefinition<T>;
     }
 
@@ -464,7 +468,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     //     string,
     //     DecoratorMetadata[]
     //   >;
-    let children: FieldDefinition<Record<string, any>>[] | undefined;
+    let children: ResolvedFieldDefinition<any>[] | undefined;
     let childProps: Record<string, any> = item?.props || {};
     let mapper: Record<string, any> = {};
     const getPath = (parent: string | undefined, prop: string) => {
@@ -491,7 +495,6 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
         );
         let type: any;
         try {
-          // eslint-disable-next-line @typescript-eslint/no-unused-vars
           type = Model.uiTypeOf(model.constructor as Constructor<M>, key);
         } catch (e: unknown) {
           if (!(e instanceof NotFoundError)) throw e;
@@ -503,20 +506,16 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
         //   throw new RenderingError(
         //     `Only one type of decoration is allowed. Please choose between @uiprop, @uichild or @uielement`
         //   );
-        const hasHideOnDecorator = hasLegacyHidden(
-          model.constructor as Constructor<M>,
-          key as string
-        );
-        if (hasHideOnDecorator) {
-          const hasUiElementDecorator = Model.uiElementOf(
+        const hasVisibilityGate =
+          hasHiddenMetadata(model.constructor as Constructor<M>, key as string) ||
+          getVisibilityGates(
             model.constructor as Constructor<M>,
-            key
+            key as string
+          ).length > 0;
+        if (hasVisibilityGate && !type)
+          throw new RenderingError(
+            `No @uielement or @uichild found in "${key as string}". A visibility gate requires a UI definition.`
           );
-          if (!hasUiElementDecorator)
-            throw new RenderingError(
-              `@uielement no found in "${key as string}". It is required to use hiddenOn decorator.`
-            );
-        }
         const fieldVisibility = this.resolveVisibility(
           model.constructor as object,
           key as string,
@@ -606,23 +605,18 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                 childrenGlobalProps,
                 false
               );
-              const childVisibility = (
-                childDefinition.props as FieldProperties
-              ).visibility as UIVisibilityProps;
               const { inheritProps } = childrenGlobalProps;
-              if (inheritProps)
-                childDefinition.props = Object.assign(
-                  {},
-                  childDefinition.props,
-                  inheritProps.props || {}
-                );
-              const resolvedHidden = hideDenied || childVisibility.hidden;
-              childDefinition.props.visibility = { hidden: resolvedHidden };
-              childDefinition.props.hideSatisfied = !resolvedHidden;
-              childDefinition.hideSatisfied = !resolvedHidden;
-              children.push(
-                childDefinition as FieldDefinition<Record<string, any>>
-              );
+              const resolvedHidden =
+                hideDenied || childDefinition.props.visibility.hidden;
+              const mergedProps = {
+                ...childDefinition.props,
+                ...(inheritProps?.props || {}),
+                visibility: { hidden: resolvedHidden },
+              };
+              // Authored `hidden` is an input, never part of engine output.
+              delete (mergedProps as Record<string, unknown>)["hidden"];
+              childDefinition.props = mergedProps;
+              children.push(childDefinition);
               break;
             }
             case UIKeys.UILISTPROP: {
@@ -684,9 +678,23 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
               );
 
               if (dec.key === UIKeys.ELEMENT) {
-                const childDefinition: FieldDefinition<Record<string, any>> = {
+                const elementVisibility = this.visibilityFor(
+                  fieldVisibility,
+                  (props as FieldProperties).hidden,
+                  visibilityContext
+                );
+                // Authored `hidden` is resolved once into
+                // `visibility` and never emitted.
+                delete (props as Record<string, unknown>)["hidden"];
+                const childDefinition: ResolvedFieldDefinition<
+                  Record<string, any>
+                > = {
                   tag: uiProps.tag || childProps?.tag || tag || "",
-                  props,
+                  // Keep the same `props` reference: the validation loop below
+                  // (e.g. custom validators) writes into it.
+                  props: Object.assign(props, {
+                    visibility: elementVisibility,
+                  }),
                 };
                 const validationDecs = validationDecorators[
                   key as any
@@ -733,15 +741,6 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                   model[key as keyof M],
                   childDefinition.props[UIKeys.FORMAT]
                 );
-                const elementVisibility = this.visibilityFor(
-                  fieldVisibility,
-                  (childDefinition.props as FieldProperties).hidden,
-                  visibilityContext
-                );
-                childDefinition.props.visibility = elementVisibility;
-                childDefinition.props.hideSatisfied =
-                  !elementVisibility.hidden;
-                childDefinition.hideSatisfied = !elementVisibility.hidden;
                 children.push(childDefinition);
               } else {
               const child = children.find(
@@ -763,6 +762,10 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                     child.props = Object.assign({}, child.props, {
                       [dec.key]: uiProps,
                     });
+                    // Authored `hidden` metadata is resolved once into
+                    // `visibility` and never emitted.
+                    if (dec.key === UIKeys.HIDDEN)
+                      delete (child.props as Record<string, unknown>)["hidden"];
                   } else {
                     const { row, col, props } = dec.props as any;
                     child.props = Object.assign(
@@ -777,7 +780,6 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
               }
               break;
             }
-            case UIKeys.RENDER_IF:
             case PROPERTY_VISIBILITY_GATES_KEY:
               break;
             default:
@@ -798,9 +800,11 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       (globalProps as Record<string, unknown>).hidden,
       visibilityContext
     );
+    // Authored `hidden` is resolved once into `visibility` and
+    // never emitted.
+    delete (globalProps as Record<string, unknown>)["hidden"];
     globalProps = Object.assign({}, globalProps, {
       visibility: rootVisibility,
-      hideSatisfied: !rootVisibility.hidden,
     });
 
     const result: ResolvedFieldDefinition<T> = {
@@ -809,11 +813,8 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       props: globalProps as T &
         FieldProperties &
         IPagedComponentProperties & { visibility: UIVisibilityProps },
-      children: children?.length
-        ? (children as FieldDefinition<any>[])
-        : undefined,
+      children: children?.length ? children : undefined,
       renderSatisfied: classVisibility.renderSatisfied,
-      hideSatisfied: !rootVisibility.hidden,
     };
 
     if (generateId) result.rendererId = generateUIModelID(model);

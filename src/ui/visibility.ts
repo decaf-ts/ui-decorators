@@ -79,7 +79,7 @@ export function appendVisibilityGate(
   return appendVisibilityGates(target, { id, kind, predicate }, property);
 }
 
-export function hasLegacyHidden(
+export function hasHiddenMetadata(
   target: any,
   property: string | symbol
 ): boolean {
@@ -91,7 +91,7 @@ export function hasLegacyHidden(
   return Array.isArray(hidden) && hidden.length > 0;
 }
 
-export function getLegacyVisibilityGates(
+export function getDecoratorVisibilityGates(
   target: any,
   property?: string | symbol
 ): UIVisibilityGate[] {
@@ -105,7 +105,7 @@ export function getLegacyVisibilityGates(
     | undefined;
   if (Array.isArray(hidden) && hidden.length) {
     gates.push({
-      id: `legacy:${UIKeys.HIDDEN}:${hidden.join(",")}`,
+      id: `hidden:${UIKeys.HIDDEN}:${hidden.join(",")}`,
       kind: "hide",
       predicate: (context) =>
         !context.operation || !hidden.includes(context.operation),
@@ -118,7 +118,7 @@ export function getLegacyVisibilityGates(
   ) as string[] | undefined;
   if (Array.isArray(hideFor) && hideFor.length) {
     gates.push({
-      id: `legacy:${UIKeys.HIDE_FOR}:${hideFor.join(",")}`,
+      id: `hideFor:${UIKeys.HIDE_FOR}:${hideFor.join(",")}`,
       kind: "hide",
       predicate: (context) =>
         !hideFor.some((namespace) => context.namespaces.has(namespace)),
@@ -131,23 +131,10 @@ export function getLegacyVisibilityGates(
   ) as string[] | undefined;
   if (Array.isArray(showFor) && showFor.length) {
     gates.push({
-      id: `legacy:${UIKeys.SHOW_FOR}:${showFor.join(",")}`,
+      id: `showFor:${UIKeys.SHOW_FOR}:${showFor.join(",")}`,
       kind: "show",
       predicate: (context) =>
         showFor.some((namespace) => context.namespaces.has(namespace)),
-    });
-  }
-
-  const renderIf = Metadata.get(
-    owner,
-    getUIAttributeKey(prop, UIKeys.RENDER_IF)
-  ) as string[] | undefined;
-  if (Array.isArray(renderIf) && renderIf.length) {
-    gates.push({
-      id: `legacy:${UIKeys.RENDER_IF}:${renderIf.join(",")}`,
-      kind: "show",
-      predicate: (context) =>
-        renderIf.some((namespace) => context.namespaces.has(namespace)),
     });
   }
 
@@ -209,7 +196,7 @@ export function resolveTargetVisibility(
   context: UIVisibilityContext
 ): UIVisibilityResolution {
   const gates = [
-    ...getLegacyVisibilityGates(target, property),
+    ...getDecoratorVisibilityGates(target, property),
     ...getVisibilityGates(target, property),
   ];
   return resolveVisibility(gates, context);
@@ -224,14 +211,14 @@ export function evaluateVisibility(
 }
 
 /**
- * @description Resolves an authored `props.hidden` value to a boolean once.
- * @summary Contract v2 translation from deprecated authored metadata to the
- * single visibility decision. The engine calls this exactly once per render
- * pass; UI consumers never re-evaluate the authored value (and never call an
- * authored mapper function). A throwing mapper resolves to hidden here, so no
- * consumer needs a try/catch around visibility.
+ * @description Resolves an authored `hidden` input to a boolean once.
+ * @summary Translation of authored metadata into the single
+ * visibility decision. The engine calls this exactly once per render pass and
+ * strips the authored value from engine output; UI consumers never re-evaluate
+ * it (and never call an authored mapper function). A throwing mapper resolves
+ * to hidden here, so no consumer needs a try/catch around visibility.
  *
- * @param {unknown} value - The authored `props.hidden` value (boolean, CRUD
+ * @param {unknown} value - The authored `hidden` value (boolean, CRUD
  * operation array, string, mapper function, or undefined).
  * @param {UIVisibilityContext} context - The full render context, including the
  * active operation and namespaces.
@@ -268,7 +255,7 @@ export function resolveAuthoredHidden(
 }
 
 /**
- * @description Builds the single contract-v2 visibility payload.
+ * @description Builds the single visibility payload.
  * @summary Combines a gate {@link UIVisibilityResolution} with the already
  * resolved authored `hidden` decision. The result is the only visibility key a
  * UI consumer may read: `props.visibility.hidden`.

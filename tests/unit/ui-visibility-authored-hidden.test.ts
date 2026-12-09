@@ -1,12 +1,12 @@
 /**
  * @module ui-decorators/tests/unit/ui-visibility-authored-hidden
- * @summary Contract-v2 regression coverage for authored `props.hidden` values
- * and one-shot mapper resolution.
+ * @summary Coverage for authored `hidden` input and one-shot
+ * mapper resolution.
  *
- * Contract v2 treats `props.hidden` as authored metadata only: the engine
- * resolves it once into `props.visibility.hidden` and must leave the authored
- * value untouched. This is the regression guard against 47e6ccb, where the
- * engine overwrote an authored operation array with `true`.
+ * The engine treats `props.hidden` as an authored input only: the engine
+ * resolves it once into `props.visibility.hidden` and strips it from engine
+ * output. No definition or props object exposes `hidden` or `hideSatisfied`
+ * after a render.
  *
  * The invocation-count suite proves an authored mapper is evaluated exactly
  * once per render pass; repeated `visibility.hidden` reads must not re-invoke
@@ -102,74 +102,69 @@ function child(
   return found;
 }
 
-describe("contract v2 authored props.hidden preservation", () => {
-  it("preserves an authored operation array verbatim and never coerce it to true", () => {
+describe("authored hidden input", () => {
+  it("resolves an authored operation array and strips it from output", () => {
     const create = renderAuthored(OperationKeys.CREATE);
     const arrayHidden = child(create, "arrayHidden");
-    expect(arrayHidden.props.hidden).toEqual(AUTHORED_OPERATIONS);
-    expect(Array.isArray(arrayHidden.props.hidden)).toBe(true);
-    expect(arrayHidden.props.hidden).not.toBe(true);
+    expect(arrayHidden.props.hidden).toBeUndefined();
     expect(arrayHidden.props.visibility?.hidden).toBe(true);
 
     const read = renderAuthored(OperationKeys.READ);
     const visibleOnRead = child(read, "arrayHidden");
-    expect(visibleOnRead.props.hidden).toEqual(AUTHORED_OPERATIONS);
+    expect(visibleOnRead.props.hidden).toBeUndefined();
     expect(visibleOnRead.props.visibility?.hidden).toBe(false);
   });
 
-  it("preserves an authored operation string verbatim", () => {
+  it("resolves an authored operation string and strips it from output", () => {
     const read = renderAuthored(OperationKeys.READ);
     const stringHidden = child(read, "stringHidden");
-    expect(stringHidden.props.hidden).toBe("read");
+    expect(stringHidden.props.hidden).toBeUndefined();
     expect(stringHidden.props.visibility?.hidden).toBe(true);
 
     const create = renderAuthored(OperationKeys.CREATE);
     const visibleOnCreate = child(create, "stringHidden");
-    expect(visibleOnCreate.props.hidden).toBe("read");
+    expect(visibleOnCreate.props.hidden).toBeUndefined();
     expect(visibleOnCreate.props.visibility?.hidden).toBe(false);
   });
 
-  it("preserves authored booleans verbatim", () => {
+  it("resolves authored booleans and strips them from output", () => {
     const read = renderAuthored(OperationKeys.READ);
 
     const booleanHidden = child(read, "booleanHidden");
-    expect(booleanHidden.props.hidden).toBe(true);
+    expect(booleanHidden.props.hidden).toBeUndefined();
     expect(booleanHidden.props.visibility?.hidden).toBe(true);
 
     const booleanVisible = child(read, "booleanVisible");
-    expect(booleanVisible.props.hidden).toBe(false);
+    expect(booleanVisible.props.hidden).toBeUndefined();
     expect(booleanVisible.props.visibility?.hidden).toBe(false);
   });
 
-  it("preserves authored mapper function identity", () => {
+  it("resolves an authored mapper and strips it from output", () => {
     const read = renderAuthored(OperationKeys.READ);
     const functionHidden = child(read, "functionHidden");
-    expect(functionHidden.props.hidden).toBe(authoredMapper);
+    expect(functionHidden.props.hidden).toBeUndefined();
     expect(functionHidden.props.visibility?.hidden).toBe(true);
 
     const create = renderAuthored(OperationKeys.CREATE);
     const visibleOnCreate = child(create, "functionHidden");
-    expect(visibleOnCreate.props.hidden).toBe(authoredMapper);
+    expect(visibleOnCreate.props.hidden).toBeUndefined();
     expect(visibleOnCreate.props.visibility?.hidden).toBe(false);
   });
 
-  it("keeps a hideOn operations array authored and resolved, not overwritten to true", () => {
+  it("resolves a decorator-authored hideOn and emits no authored metadata", () => {
     const create = renderAuthored(OperationKeys.CREATE);
     const hideOnCreate = child(create, "hideOnCreate");
-    expect(hideOnCreate.props.hidden).toEqual([OperationKeys.CREATE]);
-    expect(hideOnCreate.props.hidden).not.toBe(true);
+    expect(hideOnCreate.props.hidden).toBeUndefined();
     expect(hideOnCreate.props.visibility?.hidden).toBe(true);
-    expect(hideOnCreate.props.hideSatisfied).toBe(false);
 
     const read = renderAuthored(OperationKeys.READ);
     const visibleOnRead = child(read, "hideOnCreate");
-    expect(visibleOnRead.props.hidden).toEqual([OperationKeys.CREATE]);
+    expect(visibleOnRead.props.hidden).toBeUndefined();
     expect(visibleOnRead.props.visibility?.hidden).toBe(false);
-    expect(visibleOnRead.props.hideSatisfied).toBe(true);
   });
 });
 
-describe("contract v2 one-shot mapper resolution", () => {
+describe("one-shot mapper resolution", () => {
   it("invokes an authored hidden mapper once per render and never on repeated reads", () => {
     let calls = 0;
     const countingMapper = (context: { operation?: string }): boolean => {
@@ -194,7 +189,7 @@ describe("contract v2 one-shot mapper resolution", () => {
     const field = child(def, "field");
 
     expect(calls).toBe(1);
-    expect(field.props.hidden).toBe(countingMapper);
+    expect(field.props.hidden).toBeUndefined();
     expect(field.props.visibility?.hidden).toBe(true);
 
     for (let i = 0; i < 10; i += 1) {
@@ -227,7 +222,7 @@ describe("contract v2 one-shot mapper resolution", () => {
         operation: OperationKeys.READ,
       });
       const field = child(def, "field");
-      expect(field.props.hidden).toBe(throwingMapper);
+      expect(field.props.hidden).toBeUndefined();
       expect(field.props.visibility?.hidden).toBe(true);
       expect(calls).toBe(1);
     } finally {

@@ -14,7 +14,7 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { it } from "@decaf-ts/for-testing";
 
-it("passes a scoped tsc type-check of the contract v2 type assertions", () => {
+it("passes a scoped tsc type-check of the type assertions", () => {
   const packageRoot = resolve(__dirname, "..", "..");
   const tsc = resolve(packageRoot, "node_modules", "typescript", "bin", "tsc");
   const config = resolve(__dirname, "tsconfig.types.json");

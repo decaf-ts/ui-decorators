@@ -1,16 +1,18 @@
 /**
  * @module ui-decorators/tests/unit/ui-visibility-types
- * @summary Compile-time guarantees for the contract-v2 visibility types.
+ * @summary Compile-time guarantees for the visibility types.
  *
  * These assertions are enforced by a real `tsc --noEmit` run driven from
  * `ui-visibility-typecheck.test.ts` (the normal jest transform is
  * `isolatedModules`, so it cannot enforce them on its own):
  *
  * - `UIVisibilityProps['hidden']` is exactly `boolean` (not a union with the
- *   legacy operation array / string / mapper shapes);
- * - engine output (`ResolvedFieldDefinition`) requires `props.visibility`;
+ *   authored operation array / string / mapper shapes);
+ * - engine output (`ResolvedFieldDefinition`) requires `props.visibility` on
+ *   the root and on every child;
  * - assigning an operation string or array to `visibility.hidden` is a type
- *   error, so the consumer contract cannot silently widen back to a union.
+ *   error, so the consumer contract cannot silently widen back to a union;
+ * - the deprecated `hideSatisfied` mirror is gone from both definition levels.
  *
  * If the source widens `hidden` or drops the required `visibility` on engine
  * output, the corresponding real type error disappears and the `@ts-expect-error`
@@ -18,6 +20,7 @@
  */
 import { it } from "@decaf-ts/for-testing";
 import {
+  FieldDefinition,
   FieldProperties,
   ResolvedFieldDefinition,
   UIVisibilityProps,
@@ -50,7 +53,7 @@ function bareProps(): Record<string, unknown> & FieldProperties {
   return { name: "field", path: "field", type: "text", value: "" };
 }
 
-describe("contract v2 type-level guarantees", () => {
+describe("type-level guarantees", () => {
   it("types UIVisibilityProps.hidden as exactly boolean", () => {
     const exactlyBoolean: Equals<UIVisibilityProps["hidden"], boolean> = true;
     expect(exactlyBoolean).toBe(true);
@@ -103,5 +106,73 @@ describe("contract v2 type-level guarantees", () => {
       }),
     };
     expect(widened.tag).toBe("input");
+  });
+
+  it("requires every resolved child to carry props.visibility", () => {
+    const child: EngineDefinition = {
+      tag: "input",
+      props: engineProps({ hidden: true }),
+    };
+    const parent: EngineDefinition = {
+      tag: "form",
+      props: engineProps({ hidden: false }),
+      children: [child],
+    };
+    const childHidden: boolean = parent.children![0].props.visibility.hidden;
+    expect(childHidden).toBe(true);
+
+    const missingChildVisibility: EngineDefinition = {
+      tag: "form",
+      props: engineProps({ hidden: false }),
+      children: [
+        {
+          tag: "input",
+          // @ts-expect-error - resolved children require props.visibility
+          props: bareProps(),
+        },
+      ],
+    };
+    expect(missingChildVisibility.children).toHaveLength(1);
+  });
+
+  it("no longer exposes the deprecated hideSatisfied mirror", () => {
+    const definition: FieldDefinition<Record<string, unknown>> = {
+      tag: "input",
+      props: { name: "field", path: "field", type: "text", value: "" },
+    };
+    // @ts-expect-error - interface removed FieldDefinition.hideSatisfied
+    definition.hideSatisfied = true;
+
+    const props: FieldProperties = {
+      name: "field",
+      path: "field",
+      type: "text",
+      value: "",
+    };
+    // @ts-expect-error - interface removed FieldProperties.hideSatisfied
+    props.hideSatisfied = true;
+
+    expect(definition.tag).toBe("input");
+    expect(props.name).toBe("field");
+  });
+
+  it("types resolved children recursively", () => {
+    const leaf: EngineDefinition = {
+      tag: "input",
+      props: engineProps({ hidden: false }),
+    };
+    const middle: EngineDefinition = {
+      tag: "fieldset",
+      props: engineProps({ hidden: false }),
+      children: [leaf],
+    };
+    const root: EngineDefinition = {
+      tag: "form",
+      props: engineProps({ hidden: false }),
+      children: [middle],
+    };
+    const leafHidden: boolean =
+      root.children![0].children![0].props.visibility.hidden;
+    expect(leafHidden).toBe(false);
   });
 });

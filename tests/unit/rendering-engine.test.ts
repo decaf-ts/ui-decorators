@@ -80,7 +80,6 @@ describe("Rendering Engine", () => {
       test: "1",
       handlers: {},
       visibility: { hidden: false },
-      hideSatisfied: true,
     });
     expect(definition.children).toBeDefined();
     if (!definition.children) throw new Error("Children not defined");
@@ -115,7 +114,6 @@ describe("Rendering Engine", () => {
         minlength: 5,
         different: "email",
         placeholder: `translation.demo.name.placeholder`,
-        hidden: ["update"],
       },
       birthdate: {
         required: true,
@@ -153,10 +151,9 @@ describe("Rendering Engine", () => {
               {
                 name: key,
                 operation: "create",
-                // Contract v2: every element carries a resolved boolean and
-                // the deprecated mirror agrees with it.
+                // Every element carries a resolved boolean and
+                // no authored `hidden` value.
                 visibility: { hidden: false },
-                hideSatisfied: true,
               },
               propsExpectancy,
               key === "id" ? { order: 0 } : {}
@@ -232,7 +229,6 @@ describe("Rendering Engine", () => {
       expect(def.props).toEqual({
         ...globalProps,
         visibility: { hidden: false },
-        hideSatisfied: true,
       });
       expect(def.children).toHaveLength(Object.keys(model).length);
 
@@ -246,7 +242,6 @@ describe("Rendering Engine", () => {
         childOf: "neighbor",
         model: undefined,
         visibility: { hidden: false },
-        hideSatisfied: true,
       });
       expect(neighborDef.children).toHaveLength(
         Object.keys(model.neighbor).length
@@ -261,7 +256,6 @@ describe("Rendering Engine", () => {
         name: "AddressModel",
         childOf: "neighbor.address",
         visibility: { hidden: false },
-        hideSatisfied: true,
       });
       expect(addressDef.children).toHaveLength(
         Object.keys(model.neighbor.address).length
@@ -284,7 +278,6 @@ describe("Rendering Engine", () => {
       expect(def.props).toEqual({
         ...globalProps,
         visibility: { hidden: false },
-        hideSatisfied: true,
       });
       expect(def.children).toHaveLength(Object.keys(model).length);
 
@@ -299,7 +292,6 @@ describe("Rendering Engine", () => {
         childOf: "neighbor",
         model: nModel,
         visibility: { hidden: false },
-        hideSatisfied: true,
       });
       expect(neighborDef.children).toHaveLength(
         Object.keys(new NeighborModel({})).length
@@ -315,7 +307,6 @@ describe("Rendering Engine", () => {
         childOf: "neighbor.address",
         model: nModel,
         visibility: { hidden: false },
-        hideSatisfied: true,
       });
       expect(addressDef.children).toHaveLength(
         Object.keys(new AddressModel({})).length
@@ -494,8 +485,8 @@ describe("Rendering Engine", () => {
       (child) => child.props?.name === "hiddenForBeta"
     );
     expect(hiddenForBeta?.props.visibility?.hidden).toBe(true);
-    // Contract v2 keeps the authored `hidden` value verbatim; hideFor authors
-    // a namespace gate, not an authored `hidden` value.
+    // hideFor authors a namespace gate, not an authored `hidden` value, and
+    // authored visibility is never emitted.
     expect(hiddenForBeta?.props.hidden).toBeUndefined();
   });
 });

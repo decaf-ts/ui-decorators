@@ -22,7 +22,7 @@ import {
   required,
 } from "@decaf-ts/decorator-validation";
 import { OperationKeys } from "@decaf-ts/db-decorators";
-import { Metadata } from "@decaf-ts/decoration";
+import { DecorationKeys, Metadata } from "@decaf-ts/decoration";
 
 class VisibilityTestEngine extends RenderingEngine<void> {
   constructor() {
@@ -260,19 +260,9 @@ describe("UI visibility gates", () => {
         (child) => child.props.name === "alwaysHidden"
       );
       expect(alwaysHidden?.props.visibility?.hidden).toBe(true);
-      expect(alwaysHidden?.props.hideSatisfied).toBe(
-        !alwaysHidden?.props.visibility?.hidden
-      );
-      expect(alwaysHidden?.hideSatisfied).toBe(
-        !alwaysHidden?.props.visibility?.hidden
-      );
-      // Authored operations array is preserved verbatim (47e6ccb regression).
-      expect(alwaysHidden?.props.hidden).toEqual([
-        OperationKeys.CREATE,
-        OperationKeys.READ,
-        OperationKeys.UPDATE,
-        OperationKeys.DELETE,
-      ]);
+      // Authored visibility is an input and is never emitted.
+      expect(alwaysHidden?.props.hidden).toBeUndefined();
+      expect(alwaysHidden?.hideSatisfied).toBeUndefined();
     });
 
     it("hideOn keeps the field present but hidden during the requested operation", () => {
@@ -291,8 +281,7 @@ describe("UI visibility gates", () => {
       );
       expect(hiddenOnCreate).toBeDefined();
       expect(hiddenOnCreate?.props.visibility?.hidden).toBe(true);
-      expect(hiddenOnCreate?.props.hideSatisfied).toBe(false);
-      expect(hiddenOnCreate?.props.hidden).toEqual([OperationKeys.CREATE]);
+      expect(hiddenOnCreate?.props.hidden).toBeUndefined();
 
       const read = engine.render(instance, {
         operation: OperationKeys.READ,
@@ -302,8 +291,7 @@ describe("UI visibility gates", () => {
         (child) => child.props.name === "hiddenOnCreate"
       );
       expect(visibleOnCreate?.props.visibility?.hidden).toBe(false);
-      expect(visibleOnCreate?.props.hideSatisfied).toBe(true);
-      expect(visibleOnCreate?.props.hidden).toEqual([OperationKeys.CREATE]);
+      expect(visibleOnCreate?.props.hidden).toBeUndefined();
     });
 
     it("carries the includeHidden opt-in through global props to hidden fields", () => {
@@ -323,8 +311,7 @@ describe("UI visibility gates", () => {
         (child) => child.props.name === "hiddenOnCreate"
       );
       expect(hiddenOnCreate?.props.visibility?.hidden).toBe(true);
-      expect(hiddenOnCreate?.props.hideSatisfied).toBe(false);
-      expect(hiddenOnCreate?.props.hidden).toEqual([OperationKeys.CREATE]);
+      expect(hiddenOnCreate?.props.hidden).toBeUndefined();
       expect(hiddenOnCreate?.props.includeHidden).toBe(true);
     });
 
@@ -344,7 +331,6 @@ describe("UI visibility gates", () => {
       );
       expect(hiddenForBeta).toBeDefined();
       expect(hiddenForBeta?.props.visibility?.hidden).toBe(true);
-      expect(hiddenForBeta?.props.hideSatisfied).toBe(false);
       // hideFor authors a namespace gate, not an authored `hidden` value.
       expect(hiddenForBeta?.props.hidden).toBeUndefined();
       expect(childNames(beta)).not.toContain("onlyForAlpha");
@@ -364,6 +350,76 @@ describe("UI visibility gates", () => {
         "hiddenOnCreate",
         OperationKeys.READ
       )).toBe(false);
+    });
+  });
+
+  describe("hidden vs renderIf", () => {
+    @uimodel("decaf-crud-form")
+    @model()
+    class HiddenVsRenderIfModel extends Model {
+      @uielement("input")
+      @hidden()
+      alwaysHidden!: string;
+
+      @uielement("input")
+      @renderIf("tenant:alpha")
+      alphaOnly!: string;
+
+      constructor(arg?: ModelArg<HiddenVsRenderIfModel>) {
+        super(arg);
+      }
+    }
+
+    const metadataFor = (prop: string, key: string) =>
+      Metadata.get(
+        HiddenVsRenderIfModel,
+        Metadata.key(UIKeys.REFLECT, DecorationKeys.PROPERTIES, prop, key)
+      );
+
+    it("hidden authors HIDDEN metadata and keeps the definition hidden", () => {
+      expect(metadataFor("alwaysHidden", UIKeys.HIDDEN)).toEqual([
+        OperationKeys.CREATE,
+        OperationKeys.READ,
+        OperationKeys.UPDATE,
+        OperationKeys.DELETE,
+      ]);
+      expect(metadataFor("alwaysHidden", UIKeys.SHOW_FOR)).toBeUndefined();
+
+      const def = engine.render(
+        new HiddenVsRenderIfModel({ alwaysHidden: "x", alphaOnly: "y" }),
+        { operation: OperationKeys.READ, namespace: "tenant:beta" }
+      );
+      const field = def.children?.find(
+        (child) => child.props.name === "alwaysHidden"
+      );
+      // A hide gate keeps the definition in the tree.
+      expect(field).toBeDefined();
+      expect(field?.props.visibility?.hidden).toBe(true);
+    });
+
+    it("renderIf authors SHOW_FOR metadata and omits the definition", () => {
+      expect(metadataFor("alphaOnly", UIKeys.SHOW_FOR)).toEqual([
+        "tenant:alpha",
+      ]);
+      expect(metadataFor("alphaOnly", UIKeys.HIDDEN)).toBeUndefined();
+      expect(metadataFor("alphaOnly", UIKeys.RENDER_IF)).toBeUndefined();
+
+      const beta = engine.render(
+        new HiddenVsRenderIfModel({ alwaysHidden: "x", alphaOnly: "y" }),
+        { operation: OperationKeys.READ, namespace: "tenant:beta" }
+      );
+      // A show gate removes the definition entirely.
+      expect(childNames(beta)).not.toContain("alphaOnly");
+
+      const alpha = engine.render(
+        new HiddenVsRenderIfModel({ alwaysHidden: "x", alphaOnly: "y" }),
+        { operation: OperationKeys.READ, namespace: "tenant:alpha" }
+      );
+      const field = alpha.children?.find(
+        (child) => child.props.name === "alphaOnly"
+      );
+      expect(field).toBeDefined();
+      expect(field?.props.visibility?.hidden).toBe(false);
     });
   });
 
@@ -443,7 +499,6 @@ describe("UI visibility gates", () => {
       });
       expect(hiddenDef.renderSatisfied).toBe(true);
       expect(hiddenDef.props.visibility?.hidden).toBe(true);
-      expect(hiddenDef.hideSatisfied).toBe(false);
       // hideFor authors no `hidden` value, so authored metadata stays unset.
       expect(hiddenDef.props.hidden).toBeUndefined();
       expect(childNames(hiddenDef)).toEqual(["name"]);
@@ -490,8 +545,7 @@ describe("UI visibility gates", () => {
         (child) => child.props.name === "name"
       );
       expect(nameField?.props.visibility?.hidden).toBe(true);
-      expect(nameField?.props.hideSatisfied).toBe(false);
-      expect(nameField?.props.hidden).toEqual([OperationKeys.UPDATE]);
+      expect(nameField?.props.hidden).toBeUndefined();
 
       const visible = engine.render(
         new CombinedModel({ name: "x", other: "y" }),
@@ -508,6 +562,10 @@ describe("UI visibility gates", () => {
     class GatedChildModel extends Model {
       @uielement("input")
       value!: string;
+
+      @uielement("input")
+      @hideOn(OperationKeys.READ)
+      secret!: string;
 
       constructor(arg?: ModelArg<GatedChildModel>) {
         super(arg);
@@ -542,6 +600,28 @@ describe("UI visibility gates", () => {
       expect(container?.props.visibility?.hidden).toBe(true);
       // hideFor authored no `hidden`, so the engine leaves it unset.
       expect(container?.props.hidden).toBeUndefined();
+
+      // The contract is recursive: every returned descendant -- not only the
+      // root and its direct children -- carries a resolved boolean.
+      const descendants = (container?.children || []).flatMap((child) => [
+        child,
+        ...(child.children || []),
+      ]);
+      expect(descendants.length).toBeGreaterThan(0);
+      for (const descendant of descendants) {
+        expect(typeof descendant.props.visibility?.hidden).toBe("boolean");
+      }
+
+      // Authored gates are resolved per definition, so a field hidden for the
+      // active operation stays hidden inside a visible container.
+      const secret = container?.children?.find(
+        (child) => child.props.name === "secret"
+      );
+      const value = container?.children?.find(
+        (child) => child.props.name === "value"
+      );
+      expect(secret?.props.visibility.hidden).toBe(true);
+      expect(value?.props.visibility.hidden).toBe(false);
     });
 
     it("renders the nested child when its class gate allows it", () => {
@@ -551,6 +631,62 @@ describe("UI visibility gates", () => {
         namespace: "tenant:alpha",
       });
       expect(childNames(def)).toEqual(["name", "GatedChildModel"]);
+    });
+  });
+
+  describe("UI definition requirement for gated properties", () => {
+    @uimodel("decaf-crud-form")
+    @model()
+    class GatedElementChildModel extends Model {
+      @uielement("input")
+      value!: string;
+
+      constructor(arg?: ModelArg<GatedElementChildModel>) {
+        super(arg);
+      }
+    }
+
+    @uimodel("decaf-crud-form")
+    @model()
+    class GatedChildPropertyModel extends Model {
+      @uichild(GatedElementChildModel.name, "fieldset-gated-property")
+      @hideOn(OperationKeys.CREATE)
+      child!: GatedElementChildModel;
+
+      constructor(arg?: ModelArg<GatedChildPropertyModel>) {
+        super(arg);
+      }
+    }
+
+    @uimodel("decaf-crud-form")
+    @model()
+    class NoUiDefinitionModel extends Model {
+      @hideOn(OperationKeys.CREATE)
+      value!: string;
+
+      constructor(arg?: ModelArg<NoUiDefinitionModel>) {
+        super(arg);
+      }
+    }
+
+    it("accepts @uichild as the UI definition for a gated property", () => {
+      const def = engine.render(
+        new GatedChildPropertyModel({ child: new GatedElementChildModel({ value: "x" }) }),
+        { operation: OperationKeys.READ }
+      );
+      const container = def.children?.find(
+        (child) => child.tag === "fieldset-gated-property"
+      );
+      expect(container).toBeDefined();
+      expect(container?.props.visibility?.hidden).toBe(false);
+    });
+
+    it("throws when a gated property has no UI definition", () => {
+      expect(() =>
+        engine.render(new NoUiDefinitionModel({ value: "x" }), {
+          operation: OperationKeys.READ,
+        })
+      ).toThrow(/No @uielement or @uichild found/);
     });
   });
 
@@ -682,7 +818,7 @@ describe("UI visibility gates", () => {
         (child) => child.props.name === "name"
       );
       expect(killOffField?.props.visibility?.hidden).toBe(false);
-      expect(killOffField?.props.hidden).not.toBe(true);
+      expect(killOffField?.props.hidden).toBeUndefined();
     });
 
     it("supports hide gates written by integrations", () => {
@@ -811,8 +947,7 @@ describe("UI visibility gates", () => {
       );
       expect(field).toBeDefined();
       expect(field?.props.visibility?.hidden).toBe(true);
-      expect(field?.props.hideSatisfied).toBe(false);
-      expect(field?.props.hidden).toEqual([OperationKeys.CREATE]);
+      expect(field?.props.hidden).toBeUndefined();
       expect(field?.props.required).toBe(true);
       expect(field?.props.value).toBe("keep");
       expect(childNames(def)).toContain("hiddenRequired");
@@ -831,7 +966,7 @@ describe("UI visibility gates", () => {
         (child) => child.props.name === "hiddenRequired"
       );
       expect(hiddenField?.props.visibility?.hidden).toBe(false);
-      expect(hiddenField?.props.hidden).not.toBe(true);
+      expect(hiddenField?.props.hidden).toBeUndefined();
     });
 
     it("includes the render-gated mandatory field once its gate allows", () => {
@@ -845,7 +980,7 @@ describe("UI visibility gates", () => {
       expect(field).toBeDefined();
       expect(field?.props.required).toBe(true);
       expect(field?.props.visibility?.hidden).toBe(false);
-      expect(field?.props.hidden).not.toBe(true);
+      expect(field?.props.hidden).toBeUndefined();
     });
   });
 
@@ -883,13 +1018,12 @@ describe("UI visibility gates", () => {
       });
       expect(def.renderSatisfied).toBe(true);
       expect(def.props.visibility?.hidden).toBe(true);
-      expect(def.hideSatisfied).toBe(false);
       expect(def.props.hidden).toBeUndefined();
       expect(def.children).toHaveLength(1);
       expect(def.children?.[0].props.required).toBe(true);
       // The child keeps its own (visible) decision; only the container hides.
       expect(def.children?.[0].props.visibility?.hidden).toBe(false);
-      expect(def.children?.[0].props.hidden).not.toBe(true);
+      expect(def.children?.[0].props.hidden).toBeUndefined();
     });
 
     it("removes every descendant control of a render-denied class", () => {
@@ -898,7 +1032,6 @@ describe("UI visibility gates", () => {
         namespace: "tenant:beta",
       });
       expect(def.renderSatisfied).toBe(false);
-      expect(def.hideSatisfied).toBe(true);
       expect(def.children).toBeUndefined();
       expect(def.props.visibility?.hidden).toBe(false);
       expect(def.props.hidden).toBeUndefined();
@@ -954,8 +1087,7 @@ describe("UI visibility gates", () => {
           (child) => child.props.name === name
         );
         expect(field?.props.visibility?.hidden).toBe(true);
-        expect(field?.props.hideSatisfied).toBe(false);
-        expect(field?.props.hidden).toEqual([OperationKeys.CREATE]);
+        expect(field?.props.hidden).toBeUndefined();
       }
     });
 
@@ -965,15 +1097,13 @@ describe("UI visibility gates", () => {
         { operation: OperationKeys.CREATE, namespace: "tenant:blocked" }
       );
       expect(def.props.visibility?.hidden).toBe(true);
-      expect(def.hideSatisfied).toBe(false);
       expect(def.props.hidden).toBeUndefined();
       expect(childNames(def)).toEqual(["hidden"]);
       const hidden = def.children?.find(
         (child) => child.props.name === "hidden"
       );
       expect(hidden?.props.visibility?.hidden).toBe(true);
-      expect(hidden?.props.hideSatisfied).toBe(false);
-      expect(hidden?.props.hidden).toEqual([OperationKeys.CREATE]);
+      expect(hidden?.props.hidden).toBeUndefined();
       expect(hidden?.props.required).toBe(true);
     });
   });

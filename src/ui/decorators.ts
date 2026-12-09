@@ -30,7 +30,7 @@ function visibilityGateIds(
   });
 }
 
-function writeLegacyVisibility(
+function writeVisibilityMetadata(
   target: any,
   propertyKey: string | symbol | undefined,
   key: string,
@@ -98,7 +98,7 @@ export function hideOn(...operations: CrudOperationKeys[]) {
       ({ operation }) => !operation || !operations.includes(operation),
       { id: `hideOn:${operations.join(",")}`, kind: "hide" }
     )(target, propertyKey);
-    writeLegacyVisibility(target, propertyKey, UIKeys.HIDDEN, operations);
+    writeVisibilityMetadata(target, propertyKey, UIKeys.HIDDEN, operations);
   };
 }
 
@@ -113,7 +113,7 @@ export function hideFor(...namespaces: string[]) {
         !namespaces.some((namespace) => active.has(namespace)),
       { id: `hideFor:${namespaces.join(",")}`, kind: "hide" }
     )(target, propertyKey);
-    writeLegacyVisibility(target, propertyKey, UIKeys.HIDE_FOR, namespaces);
+    writeVisibilityMetadata(target, propertyKey, UIKeys.HIDE_FOR, namespaces);
   };
 }
 
@@ -132,7 +132,7 @@ export function showFor(...namespaces: string[]) {
       kind: "show",
     })(target, propertyKey);
     if (namespaces.length)
-      writeLegacyVisibility(target, propertyKey, UIKeys.SHOW_FOR, namespaces);
+      writeVisibilityMetadata(target, propertyKey, UIKeys.SHOW_FOR, namespaces);
   };
 }
 
