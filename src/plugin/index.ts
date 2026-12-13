@@ -18,5 +18,7 @@ export * from "./registry";
 export * from "./decorators";
 export * from "./manifest";
 export * from "./define";
+export * from "./session-activity";
+export * from "./message-action";
 export { uion, uionclick, uionrender } from "../ui/decorators";
 export type { UIEventHandler, UIEventName } from "../ui/types";
