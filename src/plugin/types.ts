@@ -26,6 +26,30 @@ export interface PluginContributionBase {
   pluginId?: string;
   /** Optional ordering hint; lower values are applied earlier. */
   order?: number;
+  /**
+   * Human-readable title or locale key shown to users when the host renders this
+   * contribution (for example a panel header or page heading). New
+   * contributions must declare it; the host falls back to `label` then `id`.
+   */
+  title?: string;
+  /**
+   * Short human-readable label or locale key used in generated plugin READMEs and catalogues
+   * when a title is not supplied.
+   */
+  label?: string;
+  /**
+   * One-or-two sentence description or locale key of what this contribution does once the
+   * owning plugin is enabled. New contributions must declare it; the host
+   * records an explicit missing-description marker when it is absent so the
+   * generated plugin README never drops an entry.
+   */
+  description?: string;
+  /**
+   * Optional hint or locale key describing how a user reaches this contribution (route,
+   * panel slot, command id, tool/skill name, or API path). The host derives a
+   * value from kind-specific fields when it is omitted.
+   */
+  location?: string;
 }
 
 /**
@@ -402,9 +426,7 @@ export interface PluginContext {
  * @memberOf module:ui-decorators.plugin
  */
 export type PluginSetupResult =
-  | void
-  | PluginDisposable
-  | Promise<void | PluginDisposable>;
+  void | PluginDisposable | Promise<void | PluginDisposable>;
 
 /**
  * @description Declarative definition of a front-end plugin.
@@ -463,7 +485,7 @@ export interface PluginBundle {
  */
 export interface Contribution<
   K extends string = string,
-  P = Record<string, unknown>
+  P = Record<string, unknown>,
 > {
   /** Open contribution kind; validated against a {@link ContributionKindRegistry}. */
   readonly kind: K;
@@ -473,6 +495,14 @@ export interface Contribution<
   pluginId?: string;
   /** Optional ordering hint; lower values are applied earlier. */
   order?: number;
+  /** Optional human-readable title for the contribution. */
+  title?: string;
+  /** Optional short label used in generated catalogues. */
+  label?: string;
+  /** Optional description of what the contribution does. */
+  description?: string;
+  /** Optional hint describing how to reach the contribution. */
+  location?: string;
   /** Kind-specific payload. */
   data: P;
 }
@@ -549,7 +579,9 @@ export interface ContributionKindRegistry {
    * @param {T[]} contributions Contributions to partition.
    * @returns {Object} Partitioned contributions as `{ known, inert }`.
    */
-  partition<T extends AnyPluginContribution>(contributions: T[]): {
+  partition<T extends AnyPluginContribution>(
+    contributions: T[]
+  ): {
     known: T[];
     inert: T[];
   };
