@@ -121,12 +121,22 @@ export interface UIVisibilityProps {
  * @property {string} [greaterThan] - Field must be greater than this field
  * @property {string} [greaterThanOrEqual] - Field must be greater than or equal to this field
  */
+export type FieldValue =
+  | string
+  | number
+  | boolean
+  | Date
+  | string[]
+  | number[]
+  | boolean[]
+  | Date[];
+
 export interface FieldProperties {
   name: string;
   path: string;
   childOf?: string;
   type: string;
-  value: string | number | boolean | Date | string[] | number[] | boolean[] | Date[];
+  value: FieldValue;
   hidden?: boolean | CrudOperationKeys[] | string | ((ctx: unknown) => boolean);
   /**
    * @description The single resolved visibility decision for this render pass.

@@ -6,7 +6,7 @@ import {
 } from "@decaf-ts/decorator-validation";
 import { HTML5DateFormat, HTML5InputTypes, UIKeys } from "./constants";
 import { InternalError } from "@decaf-ts/db-decorators";
-import { FieldProperties, UIFunctionLike } from "./types";
+import { FieldProperties, FieldValue, UIFunctionLike } from "./types";
 import { Constructor, DecorationKeys, Metadata } from "@decaf-ts/decoration";
 
 /**
@@ -39,7 +39,7 @@ export function formatByType(
   type: any,
   value: any,
   ...args: unknown[]
-): FieldProperties["value"] {
+): FieldValue {
   if (type === UIKeys.DATE) {
     if (!value) return "";
     const format: string = (args.shift() as string) || HTML5DateFormat;
@@ -50,10 +50,10 @@ export function formatByType(
 
 export function parseValueByType(
   type: string,
-  value: FieldProperties["value"],
+  value: FieldValue,
   fieldProps: FieldProperties
-): FieldProperties["value"] {
-  let result: FieldProperties["value"] | undefined = undefined;
+): FieldValue {
+  let result: FieldValue | undefined = undefined;
   switch (type) {
     case Array.name: {
       const parsed = Array.isArray(value)
