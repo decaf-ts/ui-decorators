@@ -39,7 +39,7 @@ export function formatByType(
   type: any,
   value: any,
   ...args: unknown[]
-): string | number {
+): FieldProperties["value"] {
   if (type === UIKeys.DATE) {
     if (!value) return "";
     const format: string = (args.shift() as string) || HTML5DateFormat;
@@ -50,10 +50,10 @@ export function formatByType(
 
 export function parseValueByType(
   type: string,
-  value: string | number,
+  value: FieldProperties["value"],
   fieldProps: FieldProperties
-): string | number | Date {
-  let result: string | number | Date | undefined = undefined;
+): FieldProperties["value"] {
+  let result: FieldProperties["value"] | undefined = undefined;
   switch (type) {
     case Array.name: {
       const parsed = Array.isArray(value)
@@ -69,18 +69,18 @@ export function parseValueByType(
       break;
     }
     case HTML5InputTypes.NUMBER:
-      result = parseToNumber(value);
+      result = parseToNumber(value as string | number);
       break;
     case HTML5InputTypes.DATE: {
       const format: string | undefined = fieldProps.format;
       if (value && `${value}`.trim().length) {
         result =
           typeof value === ReservedModels.NUMBER.name.toLowerCase()
-            ? new Date(value)
+            ? new Date(value as number)
             : value
               ? format
-                ? parseDate(format, value)
-                : new Date(value)
+                ? parseDate(format, value as string)
+                : new Date(value as string | number | Date)
               : undefined;
       }
       break;

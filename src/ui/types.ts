@@ -102,7 +102,7 @@ export interface UIVisibilityProps {
  * @property {string} path - The full hierarchical path of the field
  * @property {string} childOf - The parent path of the immediate parent field, if nested
  * @property {string} type - The type of the field (e.g., 'text', 'number')
- * @property {string|number|Date} value - The current value of the field
+ * @property {string|number|boolean|Date|Array} value - The current value of the field
  * @property {boolean|Array|string|function} [hidden] - **Authored input only.** Authored visibility metadata (`true`/`false`, a `CrudOperationKeys[]`, a string, or a mapper function). The engine resolves it exactly once into {@link FieldProperties.visibility} and strips it from engine output; a consumer never reads `props.hidden`.
  * @property {boolean} [disabled] - Whether the field is disabled
  * @property {boolean} [required] - Whether the field is required
@@ -126,7 +126,7 @@ export interface FieldProperties {
   path: string;
   childOf?: string;
   type: string;
-  value: string | number | Date | string[] | number[] | Date[];
+  value: string | number | boolean | Date | string[] | number[] | boolean[] | Date[];
   hidden?: boolean | CrudOperationKeys[] | string | ((ctx: unknown) => boolean);
   /**
    * @description The single resolved visibility decision for this render pass.

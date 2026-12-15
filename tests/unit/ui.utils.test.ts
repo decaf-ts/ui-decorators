@@ -49,6 +49,11 @@ describe("UI Utils", () => {
       const result = formatByType("text", random);
       expect(result).toBe(random);
     });
+
+    it("should return boolean values unchanged for checkbox fields", () => {
+      expect(formatByType(HTML5InputTypes.CHECKBOX, false)).toBe(false);
+      expect(formatByType(HTML5InputTypes.CHECKBOX, true)).toBe(true);
+    });
   });
 
   describe("parseValueByType", () => {
@@ -77,6 +82,21 @@ describe("UI Utils", () => {
         format: "yyyy-MM-dd",
       } as FieldProperties);
       expect(result).toBeInstanceOf(Date);
+    });
+
+    it("should preserve boolean values", () => {
+      const props: FieldProperties = {
+        name: "enabled",
+        path: "enabled",
+        type: HTML5InputTypes.CHECKBOX,
+        value: false,
+      };
+      expect(parseValueByType(HTML5InputTypes.CHECKBOX, props.value, props)).toBe(
+        false
+      );
+      expect(
+        parseValueByType(HTML5InputTypes.CHECKBOX, true, props)
+      ).toBe(true);
     });
 
     it("should escape HTML if type is string", () => {
