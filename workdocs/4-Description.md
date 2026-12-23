@@ -10,19 +10,43 @@ The UI Decorators library is an extension of `@decaf-ts/decorator-validation` an
 - **CRUD Operation Support**: Controls element visibility and behavior based on the current CRUD operation (Create, Read, Update, Delete)
 - **List Rendering**: Special support for rendering collections of models as lists with customizable item templates
 
+#### Entry Points
+
+`@decaf-ts/ui-decorators` is the main framework-neutral entry point. It also
+publishes two flat subpaths:
+
+- **`@decaf-ts/ui-decorators/user-requests`** — the framework-agnostic User Request Resolution Engine: `@userRequest(reference)`, the static `UserRequestHandler` dispatch (`getHandler`, `getMetadata`, `handle`), `RenderingFacade`, `UserRequest`, and `CancelledError`. No Angular or DOM imports.
+- **`@decaf-ts/ui-decorators/plugin`** — the DOM-free plugin API: `definePlugin`, `defineBundle`, contribution decorators (`@panel`, `@page`, `@flow`, `@theme`, `@locale`, `@generator`), manifest parsing (`parsePluginManifest`), plugin errors, and the UI event decorators.
+
+Graph decorators and graph metadata moved to `@decaf-ts/as-graph/shared`; this
+package keeps the UI-model decorators (`@uimodel`, `@uielement`, `@hidden`) used
+by graph node classes.
+
 #### Class Decorators
 
-- **`@uimodel(tag?, props?)`**: Marks a class as a UI model and specifies how it should be rendered, including the HTML tag to use and additional properties
+- **`@uimodel(tag?, props?)`**: Marks a class as a UI model and specifies how it should be rendered, including the tag to use (defaults to the class name) and additional properties
 - **`@renderedBy(engine)`**: Specifies which rendering engine implementation should be used for a particular model
 - **`@uilistmodel(tag?, props?)`**: Defines how a model should be rendered when it appears as an item in a list
+- **`@uihandlers(props?)`**: Attaches class-level event handlers / renderer callbacks to the model
+- **`@uilayout(tag, colsMode?, rows?, props?)`**: Creates a layout container model with grid/flex configuration (applies `@uimodel` with layout metadata)
+- **`@uisteppedmodel(tag, pages?, paginated?, props?)`**: Creates a multi-page/stepped form model with optional pagination metadata (applies `@uimodel`)
+- **`@dashcomponent(tag?, dash?, props?)`**: Marks a model as a dashboard-selectable component and registers it in the dashboard registry (exported from the root)
 
 #### Property Decorators
 
 - **`@uiprop(propName?, stringify?)`**: Maps a model property to a UI component property, optionally with a different name or stringified
 - **`@uielement(tag, props?, serialize?)`**: Maps a model property to a specific UI element with custom properties
+- **`@uichild(clazz, tag, props?, isArray?, serialize?)`**: Maps a nested model property to a child model component with an optional tag override
 - **`@uilistprop(propName?, props?)`**: Maps a model property containing a list to a list container component
+- **`@uitablecol(sequence?, valueParserFn?)`**: Marks a list property as a table column and optionally formats cell values
+- **`@uilayoutprop(col, row?)`**: Places a property in a layout grid cell
+- **`@uipageprop(page?)`**: Assigns a property to a one-based page in a stepped form
+- **`@uiorder(order?)`**: Orders rendered fields (number or `UIKeys.FIRST` / `UIKeys.LAST`)
 - **`@hideOn(...operations)`**: Authors per-CRUD-operation visibility metadata that the engine resolves into `props.visibility.hidden`
 - **`@hidden()`**: Authors visibility metadata that hides a property in all UI operations; the engine resolves it into `props.visibility.hidden`
+- **`@hideFor(...namespaces)` / `@showFor(...namespaces)` / `@renderIf(...namespaces)`**: Namespace-based hide/show gates
+- **`@visibleIf(predicate, options?)`**: Custom visibility gate evaluated with the render context (`operation`, `namespace`/`namespaces`, `globalProps`, `evaluateFlag`)
+- **`@uion(event, handler)` / `@uion(events)`**, **`@uionclick(handler)`**, **`@uionrender(handler)`**: Lifecycle/interaction event bindings on rendered fields
 
 #### Rendering Engine
 
