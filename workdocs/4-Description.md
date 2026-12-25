@@ -72,9 +72,13 @@ The rendering engine resolves visibility exactly once per render pass and publis
 (`for-angular`, `for-react`, `for-react-native`) implement it against those
 types; there is no contract version or shared fixture.
 
+- **`Model.uiHiddenOn(model, prop, op?)`** — static helper to query authored hidden visibility for a model property. Without `op` it returns the `CrudOperationKeys[]` hidden by the declared metadata (or `false`); with `op` it reports whether that property is hidden for the operation. `uiHiddenOn` is an alias over the canonical `Model.uiIsHiddenOn(model, prop, op?)` implementation.
+
 #### Integration with Validation
 
 The library seamlessly integrates with the validation system from `@decaf-ts/decorator-validation`, automatically applying validation rules to UI elements:
+
+- Validator messages respect a translation service: setting `BaseValidator.translateService` (or `UIValidator.translateService`, which delegates to the same service) routes message formatting through `translateService.translate`, falling back to the original decorated-validation formatting when no service is configured. Reset the static after tests using `BaseValidator.translateService = undefined` / `UIValidator.translateService = undefined`.
 
 - Required fields
 - Minimum and maximum values

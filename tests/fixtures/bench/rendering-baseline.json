@@ -1,0 +1,190 @@
+{
+  "schemaVersion": "rendering-bench@1",
+  "issue": "SAA-5403",
+  "module": "@decaf-ts/ui-decorators",
+  "engine": "ui-decorators:base-rendering-engine",
+  "environment": {
+    "node": "v24.24.0",
+    "platform": "linux",
+    "arch": "x64",
+    "cpu": "unknown",
+    "generatedAt": "2026-12-25T01:55:23.406Z"
+  },
+  "budgets": {
+    "latencyRegressionRatio": 1.5,
+    "bundleGrowthRatio": 1.05,
+    "memoizationExpectedMinRatio": 1.2
+  },
+  "bundleMeasurement": {
+    "method": "runtime-bytes-without-sourcemaps",
+    "version": 1,
+    "excludes": [
+      "//# sourceMappingURL= comment lines (inline data URLs and external map references)",
+      "*.map files"
+    ]
+  },
+  "selfChecks": {
+    "definitionBuild.10.children": true,
+    "definitionBuild.50.children": true,
+    "definitionBuild.nested.children": true,
+    "definitionBuild.10.tag": true,
+    "definitionBuild.10.visibility": true,
+    "definitionBuild.50.visibility": true,
+    "definitionBuild.nested.visibility": true,
+    "bundleSizes.sourceMapIndependent": true
+  },
+  "deterministicIds": {
+    "withPk": true,
+    "sample": "BenchModel10-1"
+  },
+  "workloads": {
+    "definitionBuild.10": {
+      "iterations": 200,
+      "warmup": 30,
+      "batch": 1,
+      "operations": 200,
+      "totalMs": 11.768,
+      "opsPerSec": 16995.6,
+      "p50Ms": 0.04596,
+      "p95Ms": 0.10124,
+      "p99Ms": 0.13177,
+      "meanMs": 0.05884,
+      "minMs": 0.04155,
+      "maxMs": 0.60369
+    },
+    "definitionBuild.50": {
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "operations": 100,
+      "totalMs": 21.784,
+      "opsPerSec": 4590.4,
+      "p50Ms": 0.20941,
+      "p95Ms": 0.22816,
+      "p99Ms": 0.38108,
+      "meanMs": 0.21784,
+      "minMs": 0.20227,
+      "maxMs": 0.5325
+    },
+    "definitionBuild.nested": {
+      "iterations": 150,
+      "warmup": 20,
+      "batch": 1,
+      "operations": 150,
+      "totalMs": 9.381,
+      "opsPerSec": 15990,
+      "p50Ms": 0.06154,
+      "p95Ms": 0.07441,
+      "p99Ms": 0.14933,
+      "meanMs": 0.06254,
+      "minMs": 0.05367,
+      "maxMs": 0.26902
+    },
+    "repeatRender.10": {
+      "iterations": 40,
+      "warmup": 8,
+      "batch": 20,
+      "operations": 800,
+      "totalMs": 33.533,
+      "opsPerSec": 23857.2,
+      "p50Ms": 0.81615,
+      "p95Ms": 0.9622,
+      "p99Ms": 1.02315,
+      "meanMs": 0.83832,
+      "minMs": 0.78581,
+      "maxMs": 1.02315
+    },
+    "repeatRender.50": {
+      "iterations": 30,
+      "warmup": 6,
+      "batch": 10,
+      "operations": 300,
+      "totalMs": 58.727,
+      "opsPerSec": 5108.4,
+      "p50Ms": 1.96124,
+      "p95Ms": 2.15131,
+      "p99Ms": 2.29936,
+      "meanMs": 1.95756,
+      "minMs": 1.82504,
+      "maxMs": 2.29936
+    },
+    "repeatRender.nested": {
+      "iterations": 30,
+      "warmup": 6,
+      "batch": 10,
+      "operations": 300,
+      "totalMs": 16.013,
+      "opsPerSec": 18734.9,
+      "p50Ms": 0.50979,
+      "p95Ms": 0.69455,
+      "p99Ms": 0.98443,
+      "meanMs": 0.53376,
+      "minMs": 0.46905,
+      "maxMs": 0.98443
+    },
+    "memoizedBuild.10": {
+      "iterations": 200,
+      "warmup": 30,
+      "batch": 1,
+      "operations": 200,
+      "totalMs": 2.432,
+      "opsPerSec": 82237.7,
+      "p50Ms": 0.01082,
+      "p95Ms": 0.02198,
+      "p99Ms": 0.02665,
+      "meanMs": 0.01216,
+      "minMs": 0.01033,
+      "maxMs": 0.02739
+    },
+    "memoizedBuild.50": {
+      "iterations": 100,
+      "warmup": 20,
+      "batch": 1,
+      "operations": 100,
+      "totalMs": 4.533,
+      "opsPerSec": 22059.3,
+      "p50Ms": 0.04219,
+      "p95Ms": 0.05038,
+      "p99Ms": 0.06548,
+      "meanMs": 0.04533,
+      "minMs": 0.03596,
+      "maxMs": 0.3729
+    },
+    "memoizedBuild.nested": {
+      "iterations": 150,
+      "warmup": 20,
+      "batch": 1,
+      "operations": 150,
+      "totalMs": 1.88,
+      "opsPerSec": 79775.6,
+      "p50Ms": 0.01116,
+      "p95Ms": 0.01279,
+      "p99Ms": 0.02373,
+      "meanMs": 0.01254,
+      "minMs": 0.01082,
+      "maxMs": 0.16561
+    }
+  },
+  "ratios": {
+    "uncachedOverMemoized.10": 4.248,
+    "uncachedOverMemoized.50": 4.963,
+    "uncachedOverMemoized.nested": 5.514
+  },
+  "bundleSizes": {
+    "lib/cjs/ui/Rendering.cjs": {
+      "bytes": 34703,
+      "gzipBytes": 7360
+    },
+    "lib/esm/ui/Rendering.js": {
+      "bytes": 32912,
+      "gzipBytes": 7264
+    },
+    "lib/cjs": 204908,
+    "lib/esm": 185789
+  },
+  "sourceRevision": {
+    "modelHash": "4e6f1765",
+    "nestedModelHash": "da134b5a",
+    "benchModel50": "BenchNestedModel"
+  }
+}

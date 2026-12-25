@@ -40,12 +40,28 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   return RenderingEngine.render(this, ...args);
 };
 
+/**
+ * @description Resolves the rendering engine name configured for a model.
+ * @summary Reads the `@renderedBy(...)` UI metadata reflect key for the model.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @returns {string | undefined} Rendering engine name, or `undefined` when unset.
+ * @function renderedBy
+ * @memberOf module:ui-decorators
+ */
 (Model as any).renderedBy = function <M extends Model>(
   model: Constructor<M>
 ): string | undefined {
   return Metadata.get(model, Metadata.key(UIKeys.REFLECT, UIKeys.RENDERED_BY));
 }.bind(Model);
 
+/**
+ * @description Lists UI-decorated properties on a model.
+ * @summary Returns the keys of the model's UI properties reflect metadata.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @returns {string[] | undefined} Decorated property keys, or `undefined` when no UI metadata exists.
+ * @function uiPropertiesOf
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiPropertiesOf = function <M extends Model>(
   model: Constructor<M>
 ): string[] | undefined {
@@ -57,6 +73,17 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   return Object.keys(meta);
 }.bind(Model);
 
+/**
+ * @description Reads UI decoration metadata for a model property.
+ * @summary Returns the full UI decoration record for `prop`, or the value
+ * stored under `key` when a key is supplied.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @param {string} prop Property whose UI metadata is read.
+ * @param {string} [key] Optional key within the property's UI metadata.
+ * @returns {any} The property UI metadata, the requested key value, or `undefined` when absent.
+ * @function uiDecorationOf
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiDecorationOf = function <M extends Model>(
   model: Constructor<M>,
   prop: string,
@@ -71,12 +98,27 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   return meta[key];
 };
 
+/**
+ * @description Resolves the UI model metadata configured for a model.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @returns {UIModelMetadata} Stored UI model metadata, if any.
+ * @function uiModelOf
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiModelOf = function <M extends Model>(
   model: Constructor<M>
 ): UIModelMetadata {
   return Metadata.get(model, Metadata.key(UIKeys.REFLECT, UIKeys.UIMODEL));
 };
 
+/**
+ * @description Resolves the UI element metadata configured for a model property.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @param {string} prop Property whose UI element metadata is read.
+ * @returns {UIElementMetadata | undefined} Stored element metadata, if any.
+ * @function uiElementOf
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiElementOf = function <M extends Model>(
   model: Constructor<M>,
   prop: string
@@ -84,24 +126,55 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   return Metadata.get(model, getUIAttributeKey(prop, UIKeys.ELEMENT));
 };
 
+/**
+ * @description Resolves the UI list model metadata configured for a model.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @returns {UIModelMetadata} Stored UI list model metadata, if any.
+ * @function uiListModelOf
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiListModelOf = function <M extends Model>(
   model: Constructor<M>
 ): UIModelMetadata {
   return Metadata.get(model, Metadata.key(UIKeys.REFLECT, UIKeys.UILISTMODEL));
 };
 
+/**
+ * @description Resolves the UI event handler metadata configured for a model.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @returns {UIModelMetadata} Stored handler metadata, if any.
+ * @function uiHandlersFor
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiHandlersFor = function <M extends Model>(
   model: Constructor<M>
 ): UIModelMetadata {
   return Metadata.get(model, Metadata.key(UIKeys.REFLECT, UIKeys.HANDLERS));
 };
 
+/**
+ * @description Resolves the UI layout metadata configured for a model.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @returns {UIModelMetadata} Stored layout metadata, if any.
+ * @function uiLayoutOf
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiLayoutOf = function <M extends Model>(
   model: Constructor<M>
 ): UIModelMetadata {
   return Metadata.get(model, Metadata.key(UIKeys.REFLECT, UIKeys.UILAYOUT));
 };
 
+/**
+ * @description Reports whether a model property is statically hidden in the UI.
+ * @summary True when the property carries hidden metadata or a non-feature-flag
+ * `hide` visibility gate.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @param {string} prop Property to inspect.
+ * @returns {boolean} Whether the property is hidden.
+ * @function uiIsHidden
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiIsHidden = function <M extends Model>(
   model: Constructor<M>,
   prop: string
@@ -114,6 +187,18 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   );
 };
 
+/**
+ * @description Reports whether a model property is hidden for a CRUD operation.
+ * @summary Without `op`, returns the authored hidden operation list or whether
+ * any static hide gate is configured. With `op`, evaluates visibility gates for
+ * that operation and returns the negated visibility result.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @param {string} prop Property to inspect.
+ * @param {CrudOperationKeys} [op] Optional CRUD operation to evaluate.
+ * @returns {CrudOperationKeys[] | boolean} Authored hidden operations or boolean hidden status.
+ * @function uiIsHiddenOn
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiIsHiddenOn = function <M extends Model>(
   model: Constructor<M>,
   prop: string,
@@ -140,6 +225,28 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
   return !evaluateVisibility(model, prop, context);
 };
 
+/**
+ * @description Alias for `Model.uiIsHiddenOn`
+ * @summary Exposes the `uiHiddenOn` runtime helper expected by the ambient
+ * `Model.uiHiddenOn` declarations in `ui-decorators/src/model/model.ts` by
+ * referencing the `uiIsHiddenOn` implementation.
+ * @function uiHiddenOn
+ * @memberOf module:ui-decorators
+ */
+(Model as any).uiHiddenOn = (Model as any).uiIsHiddenOn;
+
+/**
+ * @description Resolves the single UI type decoration configured for a model property.
+ * @summary Requires exactly one of `@uiprop`, `@uichild`, or `@uielement` metadata
+ * on the property and returns its metadata record.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @param {string} prop Property whose UI type metadata is resolved.
+ * @returns {UIModelMetadata} The matching UI type metadata.
+ * @throws {NotFoundError} When no property metadata or no UI type decoration exists.
+ * @throws {RenderingError} When more than one UI type decoration is configured.
+ * @function uiTypeOf
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiTypeOf = function <M extends Model>(
   model: Constructor<M>,
   prop: string
@@ -176,6 +283,15 @@ Model.prototype.render = function <M extends Model>(this: M, ...args: any[]) {
 //     .filter(Boolean);
 // }.bind(Model);
 
+/**
+ * @description Lists the UI-decorated property keys used as list items for a model.
+ * @summary Returns the keys of the model's UI properties reflect metadata, or
+ * `undefined` when no UI metadata exists.
+ * @param {Constructor<M>} model Model constructor to query.
+ * @returns {string[] | undefined} Decorated property keys, or `undefined` when absent.
+ * @function uiListItems
+ * @memberOf module:ui-decorators
+ */
 (Model as any).uiListItems = function <M extends Model>(
   this: Metadata,
   model: Constructor<M>

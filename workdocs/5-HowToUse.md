@@ -714,6 +714,15 @@ dispatching through `UserRequestHandler.handle(...)`, or use
 related helpers are exported from the package root
 (`@decaf-ts/ui-decorators`).
 
+**How do I inspect authored hidden visibility statically?**
+Use `Model.uiHiddenOn(model, prop)` to get the hidden CRUD operations (`CrudOperationKeys[] | false`) or `Model.uiHiddenOn(model, prop, op)` for a single-operation boolean. `uiHiddenOn` is an alias for `Model.uiIsHiddenOn`.
+
+**Why are validation messages not translated?**
+Set `BaseValidator.translateService` (or `UIValidator.translateService`) to an
+object exposing `translate(...)`. Message formatting delegates to it and falls
+back to the original decorator-validation message when unset; reset the static
+to `undefined` after tests.
+
 ## Coding Principles
 
 - group similar functionality in folders (analog to namespaces but without any namespace declaration)
