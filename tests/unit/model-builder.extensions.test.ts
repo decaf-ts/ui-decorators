@@ -1,10 +1,21 @@
 import { it } from "@decaf-ts/for-testing";
-import "../../src/overrides";
 import { Metadata } from "@decaf-ts/decoration";
 import { ModelBuilder } from "@decaf-ts/decorator-validation";
-import { UIKeys } from "../../src/ui/constants";
+import {
+  installUiDecorators,
+  uninstallUiDecorators,
+  UIKeys,
+} from "../../src";
 
 describe("ui-decorators ModelBuilder extensions", () => {
+  beforeEach(() => {
+    installUiDecorators();
+  });
+
+  afterEach(() => {
+    uninstallUiDecorators();
+  });
+
   it("records UI metadata when builder helpers run", () => {
     const builder = ModelBuilder.builder();
     builder.setName("UiBuilderModel");
@@ -33,5 +44,27 @@ describe("ui-decorators ModelBuilder extensions", () => {
     expect(
       Metadata.get(Dynamic, Metadata.key(UIKeys.REFLECT, UIKeys.UILAYOUT))
     ).toBeDefined();
+  });
+
+  it("only exposes builder helpers while installed", () => {
+    uninstallUiDecorators();
+    expect((ModelBuilder.prototype as any).uimodel).toBeUndefined();
+    expect((ModelBuilder.prototype as any).renderedBy).toBeUndefined();
+    expect((ModelBuilder.prototype as any).uilistmodel).toBeUndefined();
+    expect((ModelBuilder.prototype as any).uihandlers).toBeUndefined();
+    expect((ModelBuilder.prototype as any).uilayout).toBeUndefined();
+    expect((ModelBuilder.prototype as any).uisteppedmodel).toBeUndefined();
+
+    installUiDecorators();
+    expect(typeof (ModelBuilder.prototype as any).uimodel).toBe("function");
+    expect(typeof (ModelBuilder.prototype as any).renderedBy).toBe("function");
+    expect(typeof (ModelBuilder.prototype as any).uilistmodel).toBe(
+      "function"
+    );
+    expect(typeof (ModelBuilder.prototype as any).uihandlers).toBe("function");
+    expect(typeof (ModelBuilder.prototype as any).uilayout).toBe("function");
+    expect(typeof (ModelBuilder.prototype as any).uisteppedmodel).toBe(
+      "function"
+    );
   });
 });

@@ -12,6 +12,13 @@ The UI Decorators library is an extension of `@decaf-ts/decorator-validation` an
 
 #### Entry Points
 
+The package is side-effect free on import (`sideEffects: false`) and exposes
+`installUiDecorators()` / `uninstallUiDecorators()` from the root entrypoint.
+Decorator factories install the runtime pack idempotently; the free `render`
+function and UI introspection helpers (`uiPropertiesOf`, `uiHiddenOn`, ...) are
+available without installation. The cross-package migration notes live at
+`workdocs/migrations/SAA-5410-explicit-install-facades.md` in the workspace root.
+
 `@decaf-ts/ui-decorators` is the main framework-neutral entry point. It also
 publishes two flat subpaths:
 

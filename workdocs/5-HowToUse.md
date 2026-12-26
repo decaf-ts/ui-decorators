@@ -15,6 +15,46 @@ Graph decorators and graph metadata no longer live here; import them from
 `@decaf-ts/as-graph/shared`. `@decaf-ts/ui-decorators` keeps the UI-model
 decorators (`@uimodel`, `@uielement`, `@hidden`) that node classes still use.
 
+## Runtime installation and introspection
+
+The package is side-effect free on import and no longer registers its library
+version or patches `Model`/`BaseValidator`/`ModelBuilder` as a side effect.
+Use the idempotent facade and free introspection helpers:
+
+```typescript
+import {
+  installUiDecorators,
+  uninstallUiDecorators,
+  render,
+  renderedByOf,
+  uiPropertiesOf,
+  uiDecorationOf,
+  uiModelOf,
+  uiElementOf,
+  uiListModelOf,
+  uiHandlersFor,
+  uiLayoutOf,
+  uiIsHidden,
+  uiIsHiddenOn,
+  uiHiddenOn,
+  uiTypeOf,
+  uiListItems,
+} from "@decaf-ts/ui-decorators";
+
+installUiDecorators(); // installs Model.prototype.render, UI statics, validator translation, builder helpers
+const definition = render(user, { operation: "create" });
+const uiProps = uiPropertiesOf(user);
+
+uninstallUiDecorators();
+```
+
+UI model/element/field decorator factories call `installUiDecorators()`
+automatically. `render(model, ...)` works without installation but still
+requires a registered `RenderingEngine`. The formerly side-effectful
+`model/overrides` module now only imports the type augmentation `./model`; the
+runtime helpers are installed by `installUiDecorators()`.
+`package.json#sideEffects` is `false`.
+
 ## Basic Usage
 
 ### Creating a UI Model
@@ -76,21 +116,26 @@ name.
 
 ### Rendering a model
 
-`Model.prototype.render(...)` is installed by the package root import and
-delegates to the active `RenderingEngine`. A rendering engine **must be
-registered first** (for example by importing `@decaf-ts/for-angular` or by
-constructing your own engine subclass). Without one, `render()` throws.
+`Model.prototype.render(...)` is installed by `installUiDecorators()` (also
+called by the UI decorator factories) and delegates to the active
+`RenderingEngine`. The free `render(model, ...)` function is available without
+installation. A rendering engine **must be registered first** (for example by
+importing `@decaf-ts/for-angular` or by constructing your own engine subclass).
+Without one, `render()` throws.
 
 ```typescript
-import { RenderingEngine } from "@decaf-ts/ui-decorators";
+import { RenderingEngine, render } from "@decaf-ts/ui-decorators";
 // Importing a framework integration (e.g. @decaf-ts/for-angular) registers
 // the "angular" engine flavour.
 const definition = RenderingEngine.get("angular").render(user, {
   operation: "create",
 });
 
-// Or route through the model itself once an engine is registered:
-const renderedUI = user.render({ operation: "create" });
+// Free function (no install needed):
+const renderedUI = render(user, { operation: "create" });
+
+// Or route through the model itself once installUiDecorators() ran:
+const viaModel = user.render({ operation: "create" });
 ```
 
 ### Customizing UI Model Rendering
@@ -670,9 +715,11 @@ with `CancelledError`.
 ## FAQ and Known Issues
 
 **Why does `model.render()` throw?**
-No rendering engine is registered. Import a rendering integration (for
+Either no rendering engine is registered, or `installUiDecorators()` has not run
+(so `Model.prototype.render` is absent). Import a rendering integration (for
 example `@decaf-ts/for-angular`) or construct a `RenderingEngine` subclass so
-its flavour is registered.
+its flavour is registered, and call `installUiDecorators()` (or use the free
+`render(model, ...)` function).
 
 **Why is `props.hidden` missing from the rendered definition?**
 `props.hidden` is an authored input only: the engine resolves it once and
@@ -715,13 +762,18 @@ related helpers are exported from the package root
 (`@decaf-ts/ui-decorators`).
 
 **How do I inspect authored hidden visibility statically?**
-Use `Model.uiHiddenOn(model, prop)` to get the hidden CRUD operations (`CrudOperationKeys[] | false`) or `Model.uiHiddenOn(model, prop, op)` for a single-operation boolean. `uiHiddenOn` is an alias for `Model.uiIsHiddenOn`.
+Use the free functions `uiHiddenOn(model, prop)` / `uiIsHiddenOn(model, prop)`
+to get the hidden CRUD operations (`CrudOperationKeys[] | false`), or pass a
+third operation argument for a single-operation boolean. After
+`installUiDecorators()` the same reads are available as `Model.uiHiddenOn` /
+`Model.uiIsHiddenOn` (aliases).
 
 **Why are validation messages not translated?**
-Set `BaseValidator.translateService` (or `UIValidator.translateService`) to an
-object exposing `translate(...)`. Message formatting delegates to it and falls
-back to the original decorator-validation message when unset; reset the static
-to `undefined` after tests.
+Call `installUiDecorators()` and set `BaseValidator.translateService` (or
+`UIValidator.translateService`) to an object exposing `translate(...)`. The
+facade installs the translation delegation on `BaseValidator.prototype`; message
+formatting falls back to the original decorator-validation message when unset.
+Reset the static to `undefined` after tests.
 
 ## Coding Principles
 

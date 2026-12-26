@@ -8,6 +8,7 @@ import {
 } from "../ui/types";
 import { UIMediaBreakPoints } from "../ui/constants";
 import { apply, Metadata, metadata } from "@decaf-ts/decoration";
+import { installUiDecorators } from "../extensions";
 
 /**
  * @description Decorator that tags a class as a UI model
@@ -53,6 +54,7 @@ import { apply, Metadata, metadata } from "@decaf-ts/decoration";
  *   uimodel->>System: returns UIModel instance
  */
 export function uimodel(tag?: string, props?: Record<string, any>) {
+  installUiDecorators();
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   return (original: any, propertyKey?: any) => {
     const meta: UIModelMetadata = {
@@ -99,6 +101,7 @@ export function uimodel(tag?: string, props?: Record<string, any>) {
  *   RenderingEngine->>System: renders with custom engine
  */
 export function renderedBy(engine: string) {
+  installUiDecorators();
   return apply(
     metadata(Metadata.key(UIKeys.REFLECT, UIKeys.RENDERED_BY), engine)
   );
@@ -150,6 +153,7 @@ export function renderedBy(engine: string) {
  *   RenderingEngine->>System: renders with list item styling
  */
 export function uilistmodel(name?: string, props?: Record<string, any>) {
+  installUiDecorators();
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   return (original: any, propertyKey?: any) => {
     const meta: UIListModelMetadata = {
@@ -219,6 +223,7 @@ export function uilistmodel(name?: string, props?: Record<string, any>) {
  *   UI->>Model: triggers handlers on events
  */
 export function uihandlers(props?: Record<string, any>) {
+  installUiDecorators();
   return (original: any) => {
     const meta: UIHandlerMetadata = {
       handlers: props,
@@ -294,6 +299,7 @@ export function uilayout(
   rows: number | string[] = 1,
   props: any = {}
 ) {
+  installUiDecorators();
   const config = Object.assign({
     ...(typeof colsMode === "boolean"
       ? {
@@ -399,6 +405,7 @@ export function uisteppedmodel(
   paginated: boolean = false,
   props: any = {}
 ) {
+  installUiDecorators();
   let pageTitles: IPagedComponentProperties[] = [];
   if (typeof pages === "object") {
     pageTitles = pages as IPagedComponentProperties[];

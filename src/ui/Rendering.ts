@@ -50,6 +50,16 @@ import { DecafComponent } from "./DecafComponent";
 import { IDecafSpinner } from "./interfaces/IDecafSpinner";
 import { IDecafRouter } from "./interfaces/IDecafRouter";
 import { IDecafToast } from "./interfaces/IDecafToast";
+import {
+  renderedByOf,
+  uiDecorationOf,
+  uiHandlersFor,
+  uiLayoutOf,
+  uiListModelOf,
+  uiModelOf,
+  uiPropertiesOf,
+  uiTypeOf,
+} from "../model/introspection";
 
 /**
  * @description Abstract class for rendering UI components based on model metadata.
@@ -187,10 +197,10 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     model: M
   ): UIClassMetadata[] {
     return [
-      Model.uiModelOf(model.constructor as Constructor<M>),
-      Model.uiListModelOf(model.constructor as Constructor<M>),
-      Model.uiHandlersFor(model.constructor as Constructor<M>),
-      Model.uiLayoutOf(model.constructor as Constructor<M>),
+      uiModelOf(model.constructor as Constructor<M>),
+      uiListModelOf(model.constructor as Constructor<M>),
+      uiHandlersFor(model.constructor as Constructor<M>),
+      uiLayoutOf(model.constructor as Constructor<M>),
     ].filter(Boolean) as UIClassMetadata[];
   }
 
@@ -459,7 +469,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       } as ResolvedFieldDefinition<T>;
     }
 
-    const uiDecorators = Model.uiPropertiesOf(
+    const uiDecorators = uiPropertiesOf(
       model.constructor as Constructor<M>
     ) as (keyof M)[];
 
@@ -489,13 +499,13 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       //   ValidationKeys.REFLECT
       // ) as Record<string, DecoratorMetadata<ValidationMetadata>[]>;
       for (const key of uiDecorators) {
-        const decs = Model.uiDecorationOf(
+        const decs = uiDecorationOf(
           model.constructor as Constructor<M>,
           key
         );
         let type: any;
         try {
-          type = Model.uiTypeOf(model.constructor as Constructor<M>, key);
+          type = uiTypeOf(model.constructor as Constructor<M>, key);
         } catch (e: unknown) {
           if (!(e instanceof NotFoundError)) throw e;
         }
@@ -921,7 +931,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     const constructor =
       Model.get(model.constructor.name) || Model.fromObject(model);
     if (!constructor) throw new InternalError("No model registered found");
-    const flavour = Model.renderedBy(model.constructor as Constructor<M>);
+    const flavour = renderedByOf(model.constructor as Constructor<M>);
 
     // @ts-expect-error for the var args type check
     return RenderingEngine.get(flavour).render(model, ...args);
