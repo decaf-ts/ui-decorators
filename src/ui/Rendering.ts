@@ -12,7 +12,6 @@ import {
   DecafToastOptions,
   FieldDefinition,
   FieldProperties,
-  UIClassMetadata,
   UIElementMetadata,
   UIListItemElementMetadata,
   UIListPropMetadata,
@@ -21,6 +20,7 @@ import {
   IPagedComponentProperties,
   ResolvedFieldDefinition,
   UIVisibilityContext,
+  UIVisibilityGate,
   UIVisibilityProps,
   UIVisibilityResolution,
 } from "./types";
@@ -28,11 +28,13 @@ import { RenderingError } from "./errors";
 import { formatByType, generateUIModelID } from "./utils";
 import {
   evaluateVisibility,
+  getDecoratorVisibilityGates,
   getVisibilityGates,
   hasHiddenMetadata,
   PROPERTY_VISIBILITY_GATES_KEY,
   resolveAuthoredHidden,
   resolveTargetVisibility,
+  resolveVisibility as resolveVisibilityForGates,
   resolveVisibilityProps,
 } from "./visibility";
 import { Constructor, Metadata } from "@decaf-ts/decoration";
@@ -60,6 +62,145 @@ import {
   uiPropertiesOf,
   uiTypeOf,
 } from "../model/introspection";
+
+/**
+ * @description A single decorator metadata entry compiled for a UI property.
+ * @summary Pairs the decorator metadata key with its stored props so a render
+ * pass can iterate a stable, pre-sorted list without re-reading metadata.
+ *
+ * @interface CompiledPropertyEntry
+ * @memberOf module:ui-decorators
+ * @private
+ */
+interface CompiledPropertyEntry {
+  /** @description Decorator metadata key (for example `@uielement`, `@uichild`, or `@uiprop`). */
+  key: string;
+  /** @description Decorator props stored for the property under that key. */
+  props: any;
+}
+
+/**
+ * @description Memoized rendering plan for a single decorated UI property.
+ * @summary Holds the property's sorted decorator entries, validation metadata,
+ * visibility gates, and lazily translated basic type for one metadata revision.
+ *
+ * @interface CompiledProperty
+ * @memberOf module:ui-decorators
+ * @private
+ */
+interface CompiledProperty {
+  /** @description Decorated property name. */
+  key: string;
+  /** @description Sorted decorator entries applied to the property. */
+  entries: CompiledPropertyEntry[];
+  /** @description Validation metadata registered for the property, if any. */
+  validation: Record<string, any> | undefined;
+  /** @description Visibility gates declared for the property (decorator and explicit). */
+  gates: UIVisibilityGate[];
+  /** @description Lazily resolved translated basic type cached for this metadata revision. */
+  translatedType?: string;
+}
+
+/**
+ * @description Memoized class-level rendering plan for a model constructor.
+ * @summary Caches the class UI decorators and visibility gates, plus the lazily
+ * compiled property plans, keyed by metadata revision, constructor name, and
+ * prototype parent so subclassing and metadata changes invalidate the entry.
+ *
+ * @interface CompiledModel
+ * @memberOf module:ui-decorators
+ * @private
+ */
+interface CompiledModel {
+  /** @description Metadata revision the cached plan was built from. */
+  rev: number;
+  /** @description Constructor name the cached plan was built for. */
+  name: string;
+  /** @description Prototype parent the cached plan was built for. */
+  parent: unknown;
+  /** @description Class-level UI decorators (`@uimodel`, `@uilistmodel`, `@uihandlers`, `@uilayout`). */
+  decorators: any[];
+  /** @description Class-level visibility gates. */
+  gates: UIVisibilityGate[];
+  /** @description Lazily compiled property plans; `null` when the model declares no UI properties. */
+  properties?: CompiledProperty[] | null;
+}
+
+/**
+ * @description Per-engine memoization of compiled model rendering plans.
+ * @summary Keyed by rendering engine instance, then by model constructor. Plans
+ * are invalidated when `Metadata.revision`, the constructor name, or the
+ * prototype parent changes. Cached payloads are immutable by convention; render
+ * passes clone values before mutating them.
+ *
+ * @private
+ */
+const compiledPlans = new WeakMap<
+  object,
+  WeakMap<Constructor, CompiledModel>
+>();
+
+/**
+ * @description Reads the current decoration metadata revision.
+ * @summary `Metadata.revision` increments whenever decoration metadata changes,
+ * so caches keyed on this value discard plans built from an earlier revision.
+ * Returns `NaN` when `Metadata.revision` is missing or non-finite, so cached
+ * revisions never compare equal and every plan rebuilds (fail-safe).
+ *
+ * @returns {number} The current metadata revision, or `NaN` when unavailable or non-finite.
+ * @function metadataRevision
+ * @private
+ */
+function metadataRevision(): number {
+  const revision = (
+    Metadata as unknown as { readonly revision?: unknown }
+  ).revision;
+  return typeof revision === "number" && Number.isFinite(revision)
+    ? revision
+    : NaN;
+}
+
+/**
+ * @description Creates a render-safe, cycle-safe clone of a definition value.
+ * @summary Recursively copies arrays, dates, and plain objects so per-render
+ * mutations (merged props, handlers, visibility) never leak into memoized
+ * metadata payloads. `seen` records each source object's copy before recursing,
+ * so cyclic references reuse the in-progress copy and never recurse infinitely.
+ * Primitives, functions, and non-plain class instances (prototype other than
+ * `Object.prototype` or `null`) are returned as-is and shared by reference.
+ *
+ * @template T Type of the value being cloned.
+ * @param {T} value - Value to clone.
+ * @param {WeakMap<object, unknown>} [seen] - Source-to-copy map used for cycle and shared-reference handling.
+ * @returns {T} Cloned value, or the original value when it cannot be cloned.
+ * @function cloneDefinitionValue
+ * @private
+ */
+function cloneDefinitionValue<T>(
+  value: T,
+  seen: WeakMap<object, unknown> = new WeakMap<object, unknown>()
+): T {
+  if (value === null || typeof value !== "object") return value;
+  if (value instanceof Date) return new Date(value.getTime()) as T;
+  const source = value as object;
+  if (seen.has(source)) return seen.get(source) as T;
+  if (Array.isArray(value)) {
+    const copy: unknown[] = [];
+    seen.set(source, copy);
+    for (const item of value) copy.push(cloneDefinitionValue(item, seen));
+    return copy as T;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) return value;
+  const copy: Record<string, unknown> = {};
+  seen.set(source, copy);
+  for (const key of Object.keys(value as Record<string, unknown>))
+    copy[key] = cloneDefinitionValue(
+      (value as Record<string, unknown>)[key],
+      seen
+    );
+  return copy as T;
+}
 
 /**
  * @description Abstract class for rendering UI components based on model metadata.
@@ -108,7 +249,113 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
 
   protected constructor(readonly flavour: string) {
     RenderingEngine.register(this);
-    console.log(`decaf's ${flavour} rendering engine loaded`);
+  }
+
+  /**
+   * @description Returns the memoized class-level rendering plan for a model constructor.
+   * @summary Compiles once per engine and constructor, caching the class
+   * decorators and class visibility gates. The entry is rebuilt when
+   * `Metadata.revision`, the constructor name, or the prototype parent changes.
+   *
+   * @param {Constructor} constructor - Model constructor to compile.
+   * @returns {CompiledModel} The cached or freshly compiled class plan.
+   * @private
+   */
+  private getCompiledModel(constructor: Constructor): CompiledModel {
+    const rev = metadataRevision();
+    let cache = compiledPlans.get(this as object);
+    if (!cache) {
+      cache = new WeakMap<Constructor, CompiledModel>();
+      compiledPlans.set(this as object, cache);
+    }
+    const cached = cache.get(constructor);
+    const parent = Object.getPrototypeOf(constructor);
+    if (
+      cached &&
+      cached.rev === rev &&
+      cached.name === constructor.name &&
+      cached.parent === parent
+    )
+      return cached;
+    const model: CompiledModel = {
+      rev,
+      name: constructor.name,
+      parent,
+      decorators: [
+        uiModelOf(constructor),
+        uiListModelOf(constructor),
+        uiHandlersFor(constructor),
+        uiLayoutOf(constructor),
+      ].filter(Boolean),
+      gates: [
+        ...getDecoratorVisibilityGates(constructor),
+        ...getVisibilityGates(constructor),
+      ],
+    };
+    cache.set(constructor, model);
+    return model;
+  }
+
+  /**
+   * @description Returns the memoized property rendering plans for a model constructor.
+   * @summary Compiles each decorated property once per metadata revision,
+   * including its sorted decorator entries, validation metadata, visibility
+   * gates, and lazily translated basic type. Models without UI properties cache
+   * `null` and return `undefined`. A visibility gate on a property without a UI
+   * definition still throws a {@link RenderingError}.
+   *
+   * @param {Constructor} constructor - Model constructor to compile.
+   * @param {CompiledModel} model - Class plan that owns the property cache.
+   * @returns {CompiledProperty[]|undefined} Compiled property plans, or `undefined` when none are decorated.
+   * @throws {RenderingError} When a property has visibility metadata but no `@uielement` or `@uichild`.
+   * @private
+   */
+  private getCompiledProperties(
+    constructor: Constructor,
+    model: CompiledModel
+  ): CompiledProperty[] | undefined {
+    if (model.properties !== undefined) return model.properties ?? undefined;
+    const keys = uiPropertiesOf(
+      constructor as Constructor<Model>
+    ) as (keyof Model)[] | undefined;
+    if (!keys) {
+      model.properties = null;
+      return undefined;
+    }
+    const validations: Record<string, any> =
+      Metadata.get(constructor, ValidationKeys.REFLECT) || {};
+    model.properties = keys.map((key) => {
+      const property = key as string;
+      const decorators = uiDecorationOf(
+        constructor as Constructor<Model>,
+        key
+      );
+      let type: any;
+      try {
+        type = uiTypeOf(constructor as Constructor<Model>, key);
+      } catch (e: unknown) {
+        if (!(e instanceof NotFoundError)) throw e;
+      }
+      const explicitGates = getVisibilityGates(constructor, property);
+      if ((hasHiddenMetadata(constructor, property) || explicitGates.length) && !type)
+        throw new RenderingError(
+          `No @uielement or @uichild found in "${property}". A visibility gate requires a UI definition.`
+        );
+      return {
+        key: property,
+        validation: validations[property],
+        gates: [
+          ...getDecoratorVisibilityGates(constructor, property),
+          ...explicitGates,
+        ],
+        entries: Object.entries(decorators)
+          .map(([k, v]) => ({ key: k, props: v }))
+          .sort((a) =>
+            [UIKeys.ELEMENT, UIKeys.CHILD].includes(a.key) ? -1 : 1
+          ),
+      };
+    });
+    return model.properties;
   }
 
   abstract getModal<C extends DecafComponent<Model>>(
@@ -179,29 +426,6 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       }
     }
     return key;
-  }
-
-  /**
-   * @description Retrieves class decorator metadata for a model instance
-   * @summary Extracts UI-related class decorators from a model and returns them as an array
-   * This method collects metadata from various UI class decorators including @uimodel,
-   * @uilistmodel, @uihandlers, and @uilayout applied to the model class.
-   *
-   * @template M Type extending Model
-   * @param {M} model - The model instance to extract metadata from
-   * @returns {UIClassMetadata[]} Array of UI class metadata objects
-   *
-   * @private
-   */
-  private getClassDecoratorsMetadata<M extends Model>(
-    model: M
-  ): UIClassMetadata[] {
-    return [
-      uiModelOf(model.constructor as Constructor<M>),
-      uiListModelOf(model.constructor as Constructor<M>),
-      uiHandlersFor(model.constructor as Constructor<M>),
-      uiLayoutOf(model.constructor as Constructor<M>),
-    ].filter(Boolean) as UIClassMetadata[];
   }
 
   private sortChildrenByOrder<C extends FieldDefinition<any>>(
@@ -326,6 +550,19 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     };
   }
 
+  /**
+   * @description Default visibility predicate delegating to metadata gate evaluation.
+   * @summary Overridable hook kept for subclasses. `toFieldDefinition` checks
+   * whether `isVisible` or {@link resolveVisibility} is overridden; when either is,
+   * class, property, and nested child-class visibility are routed through
+   * `this.resolveVisibility` instead of the memoized compiled gates.
+   *
+   * @param {object} target - Model constructor or instance owning the visibility metadata.
+   * @param {string|undefined} property - Property name, or `undefined` for class-level visibility.
+   * @param {UIVisibilityContext} context - Render context carrying operation, namespaces, and globals.
+   * @returns {boolean} `true` when the target is visible in the given context.
+   * @protected
+   */
   protected isVisible(
     target: object,
     property: string | undefined,
@@ -334,6 +571,19 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     return evaluateVisibility(target, property, context);
   }
 
+  /**
+   * @description Default visibility resolution delegating to metadata gate evaluation.
+   * @summary Overridable hook kept for subclasses. When a subclass overrides this
+   * method (or {@link isVisible}), `toFieldDefinition` bypasses the compiled gate
+   * plan and calls this hook for class, property, and nested child-class
+   * visibility on every render pass, including cached plans.
+   *
+   * @param {object} target - Model constructor or instance owning the visibility metadata.
+   * @param {string|undefined} property - Property name, or `undefined` for class-level visibility.
+   * @param {UIVisibilityContext} context - Render context carrying operation, namespaces, and globals.
+   * @returns {UIVisibilityResolution} Gate resolution for the target in this context.
+   * @protected
+   */
   protected resolveVisibility(
     target: object,
     property: string | undefined,
@@ -370,6 +620,17 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
   /**
    * @description Converts a model to a resolved field definition.
    * @summary Processes a model instance, extracting UI-related metadata and validation rules to create a field definition.
+   * Static metadata-derived plans (class decorators, property decorator entries,
+   * validation metadata, visibility gates, and translated basic types) are
+   * memoized per engine and model constructor and invalidated by
+   * `Metadata.revision`, constructor name, and prototype parent. Visibility is
+   * resolved from those compiled gates unless a subclass overrides
+   * {@link resolveVisibility} or {@link isVisible}, in which case class, property,
+   * and nested child-class visibility route through `this.resolveVisibility`.
+   * Per-render materialization still evaluates authored hidden, merges current
+   * global props and handlers, formats values, recurses into `@uichild` models,
+   * and clones cached payloads (cycle-safe via {@link cloneDefinitionValue})
+   * before mutation.
    * The returned definition carries a fully resolved, boolean
    * {@link UIVisibilityProps} at `props.visibility`, written exactly once for
    * this render pass from the gate resolution and the authored `hidden` input.
@@ -389,29 +650,41 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
    *  autonumber
    *  participant C as Client
    *  participant RE as RenderingEngine
+   *  participant G as Compiled Plan Cache
    *  participant R as Reflection
    *  participant M as Model
    *  C->>RE: toFieldDefinition(model, globalProps)
    *  activate RE
-   *  RE->>R: getMetadata(UIKeys.UIMODEL, model.constructor)
-   *  activate R
-   *  R-->>RE: UIModelMetadata
-   *  deactivate R
-   *  RE->>R: getAllPropertyDecorators(model, UIKeys.REFLECT)
-   *  activate R
-   *  R-->>RE: Record<string, DecoratorMetadata[]>
-   *  deactivate R
-   *  RE->>R: getAllPropertyDecorators(model, ValidationKeys.REFLECT)
-   *  activate R
-   *  R-->>RE: Record<string, DecoratorMetadata<ValidationMetadata>[]>
-   *  deactivate R
-   *  loop For each property
+   *  RE->>G: getCompiledModel(constructor)
+   *  activate G
+   *  alt revision, name, and parent match
+   *    G-->>RE: cached class decorators and gates
+   *  else miss or metadata revision changed
+   *    G->>R: read class decorators and visibility gates
+   *    activate R
+   *    R-->>G: decorators and gates
+   *    deactivate R
+   *    G-->>RE: compiled class plan
+   *  end
+   *  deactivate G
+   *  RE->>G: getCompiledProperties(constructor, compiled)
+   *  activate G
+   *  alt property plans cached for this revision
+   *    G-->>RE: compiled property entries and gates
+   *  else not yet compiled
+   *    G->>R: read property decorators, types, and validation
+   *    activate R
+   *    R-->>G: property metadata
+   *    deactivate R
+   *    G-->>RE: compiled property plans
+   *  end
+   *  deactivate G
+   *  loop For each visible property
    *    RE->>M: read decorated property value
    *    activate M
    *    M-->>RE: value
    *    deactivate M
-   *    RE->>RE: Process UI decorators
-   *    RE->>RE: Apply validation rules
+   *    RE->>RE: Materialize cloned props, validation, and visibility
    *  end
    *  RE->>RE: Resolve visibility once into props.visibility.hidden
    *  RE-->>C: ResolvedFieldDefinition<T>
@@ -425,7 +698,9 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     const { inheritProps, ...globalPropsWithoutInherits } = globalProps;
     globalProps = globalPropsWithoutInherits;
 
-    const classDecorators = this.getClassDecoratorsMetadata<M>(model);
+    const constructor = model.constructor as Constructor<M>;
+    const compiled = this.getCompiledModel(constructor);
+    const classDecorators = compiled.decorators;
 
     if (!classDecorators.length)
       throw new RenderingError(
@@ -435,7 +710,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     const classDecorator = Object.assign(
       {},
       ...classDecorators,
-      inheritProps ? inheritProps : {} // override tag and properties when it is a component that should inherit properties from its parent.
+      inheritProps ? cloneDefinitionValue(inheritProps) : {} // override tag and properties when it is a component that should inherit properties from its parent.
     );
     const { tag, props, item, handlers } = classDecorator;
 
@@ -443,12 +718,21 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       model.constructor as object,
       globalProps
     );
+    const basePrototype = RenderingEngine.prototype as unknown as Record<
+      string,
+      unknown
+    >;
+    const visibilityHookOverridden =
+      (this.resolveVisibility as unknown) !== basePrototype["resolveVisibility"] ||
+      (this.isVisible as unknown) !== basePrototype["isVisible"];
 
-    const classVisibility = this.resolveVisibility(
-      model.constructor as object,
-      undefined,
-      visibilityContext
-    );
+    const classVisibility = visibilityHookOverridden
+      ? this.resolveVisibility(
+          model.constructor as object,
+          undefined,
+          visibilityContext
+        )
+      : resolveVisibilityForGates(compiled.gates, visibilityContext);
 
     if (!classVisibility.renderSatisfied) {
       const stubVisibility = this.visibilityFor(
@@ -456,10 +740,15 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
         (props as Record<string, unknown> | undefined)?.hidden,
         visibilityContext
       );
-      const stubProps = Object.assign({}, props, globalProps, {
-        handlers: handlers || {},
-        visibility: stubVisibility,
-      }) as T & FieldProperties & { visibility: UIVisibilityProps };
+      const stubProps = Object.assign(
+        {},
+        props ? cloneDefinitionValue(props) : props,
+        globalProps,
+        {
+          handlers: handlers ? cloneDefinitionValue(handlers) : {},
+          visibility: stubVisibility,
+        }
+      ) as T & FieldProperties & { visibility: UIVisibilityProps };
       // Authored `hidden` is an input, never part of engine output.
       delete (stubProps as Record<string, unknown>)["hidden"];
       return {
@@ -469,86 +758,36 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       } as ResolvedFieldDefinition<T>;
     }
 
-    const uiDecorators = uiPropertiesOf(
-      model.constructor as Constructor<M>
-    ) as (keyof M)[];
-
-    // const uiDecorators: Record<string, DecoratorMetadata[]> =
-    //   Reflection.getAllPropertyDecorators(model, UIKeys.REFLECT) as Record<
-    //     string,
-    //     DecoratorMetadata[]
-    //   >;
+    const uiDecorators = this.getCompiledProperties(constructor, compiled);
     let children: ResolvedFieldDefinition<any>[] | undefined;
-    let childProps: Record<string, any> = item?.props || {};
+    let childProps: Record<string, any> = item?.props
+      ? cloneDefinitionValue(item.props)
+      : {};
     let mapper: Record<string, any> = {};
     const getPath = (parent: string | undefined, prop: string) => {
       return parent ? [parent, prop].join(".") : prop;
     };
 
     if (uiDecorators) {
-      const validationDecorators: Record<string, any> =
-        Metadata.get(
-          model.constructor as Constructor,
-          ValidationKeys.REFLECT
-        ) || {};
-      // const validationDecorators: Record<
-      //   string,
-      //   DecoratorMetadata<ValidationMetadata>[]
-      // > = Reflection.getAllPropertyDecorators(
-      //   model,
-      //   ValidationKeys.REFLECT
-      // ) as Record<string, DecoratorMetadata<ValidationMetadata>[]>;
-      for (const key of uiDecorators) {
-        const decs = uiDecorationOf(
-          model.constructor as Constructor<M>,
-          key
-        );
-        let type: any;
-        try {
-          type = uiTypeOf(model.constructor as Constructor<M>, key);
-        } catch (e: unknown) {
-          if (!(e instanceof NotFoundError)) throw e;
-        }
-        // const types = Object.values(decs).filter(({ key }) =>
-        //   [UIKeys.PROP, UIKeys.ELEMENT, UIKeys.CHILD].includes(key)
-        // );
-        // if (!type)
-        //   throw new RenderingError(
-        //     `Only one type of decoration is allowed. Please choose between @uiprop, @uichild or @uielement`
-        //   );
-        const hasVisibilityGate =
-          hasHiddenMetadata(model.constructor as Constructor<M>, key as string) ||
-          getVisibilityGates(
-            model.constructor as Constructor<M>,
-            key as string
-          ).length > 0;
-        if (hasVisibilityGate && !type)
-          throw new RenderingError(
-            `No @uielement or @uichild found in "${key as string}". A visibility gate requires a UI definition.`
-          );
-        const fieldVisibility = this.resolveVisibility(
-          model.constructor as object,
-          key as string,
-          visibilityContext
-        );
+      for (const property of uiDecorators) {
+        const key = property.key as keyof M;
+        const fieldVisibility = visibilityHookOverridden
+          ? this.resolveVisibility(
+              constructor as object,
+              property.key,
+              visibilityContext
+            )
+          : resolveVisibilityForGates(property.gates, visibilityContext);
         if (!fieldVisibility.renderSatisfied) {
           continue;
         }
         const hideDenied = !fieldVisibility.hideSatisfied;
-        const sorted = Object.entries(decs)
-          .map(([k, v]) => ({
-            key: k,
-            props: v,
-          }))
-          .sort((a) => {
-            return [UIKeys.ELEMENT, UIKeys.CHILD].includes(a.key) ? -1 : 1;
-          });
-        sorted.forEach((dec) => {
-          if (!dec) throw new RenderingError(`No decorator found`);
-
+        property.entries.forEach((dec) => {
           switch (dec.key) {
             case UIKeys.PROP: {
-              childProps[key as any] = dec.props as UIPropMetadata;
+              childProps[key as any] = cloneDefinitionValue(
+                dec.props as UIPropMetadata
+              );
               break;
             }
             case UIKeys.CHILD: {
@@ -556,7 +795,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                 (dec.props as UIModelMetadata)?.props?.name || (key as string);
               try {
                 const isPropertyModel =
-                  Model.isModel(Model.build({}, modelName)) ||
+                  Boolean(Model.get(modelName)) ||
                   Model.isPropertyModel(model, modelName);
                 if (!isPropertyModel)
                   throw new RenderingError(
@@ -587,12 +826,25 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
 
               const childInstance = submodel || Clazz;
               const childConstructor = childInstance?.constructor;
+              const childVisibilityContext = {
+                ...visibilityContext,
+                target: childConstructor as object,
+              };
               if (
                 childConstructor &&
-                !this.resolveVisibility(childConstructor as object, undefined, {
-                  ...visibilityContext,
-                  target: childConstructor as object,
-                }).renderSatisfied
+                !(visibilityHookOverridden
+                  ? this.resolveVisibility(
+                      childConstructor as object,
+                      undefined,
+                      childVisibilityContext
+                    )
+                  : resolveVisibilityForGates(
+                      this.getCompiledModel(
+                        childConstructor as Constructor
+                      ).gates,
+                      childVisibilityContext
+                    )
+                ).renderSatisfied
               ) {
                 return;
               }
@@ -620,7 +872,9 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                 hideDenied || childDefinition.props.visibility.hidden;
               const mergedProps = {
                 ...childDefinition.props,
-                ...(inheritProps?.props || {}),
+                ...(inheritProps?.props
+                  ? cloneDefinitionValue(inheritProps.props)
+                  : {}),
                 visibility: { hidden: resolvedHidden },
               };
               // Authored `hidden` is an input, never part of engine output.
@@ -636,14 +890,16 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                 mapper[decProps.name] =
                   typeof decProps?.props === "object" &&
                   UIKeys.SEQUENCE in decProps.props
-                    ? decProps.props
+                    ? cloneDefinitionValue(decProps.props)
                     : key;
 
+              const listProps = classDecorator.props?.item;
+              const itemProps = item?.props;
               const props = Object.assign(
                 {},
-                classDecorator.props?.item || {},
-                item?.props || {},
-                decProps?.props || {},
+                listProps ? cloneDefinitionValue(listProps) : {},
+                itemProps ? cloneDefinitionValue(itemProps) : {},
+                decProps?.props ? cloneDefinitionValue(decProps.props) : {},
                 globalProps
               );
               childProps = {
@@ -665,26 +921,27 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
               const uiProps: UIElementMetadata = dec.props as UIElementMetadata;
               const visibilityProps =
                 dec.key === UIKeys.HIDE_FOR
-                  ? { hideFor: dec.props as string[] }
+                  ? { hideFor: cloneDefinitionValue(dec.props as string[]) }
                   : dec.key === UIKeys.SHOW_FOR
-                    ? { showFor: dec.props as string[] }
+                    ? { showFor: cloneDefinitionValue(dec.props as string[]) }
                     : {};
+              const elementProps = uiProps.props;
               const props = Object.assign(
                 {},
                 childProps?.props,
-                uiProps.props || {},
+                elementProps ? cloneDefinitionValue(elementProps) : {},
                 visibilityProps,
-                uiProps?.props?.name
+                elementProps?.name
                   ? {
                       path: getPath(
                         globalProps?.childOf as string,
-                        uiProps.props!.name
+                        elementProps.name
                       ),
                       childOf: undefined, // The childOf prop is passed by globalProps when it is a nested prop
                     }
                   : {},
                 globalProps,
-                { name: uiProps.props?.name || key }
+                { name: elementProps?.name || key }
               );
 
               if (dec.key === UIKeys.ELEMENT) {
@@ -706,44 +963,52 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                     visibility: elementVisibility,
                   }),
                 };
-                const validationDecs = validationDecorators[
-                  key as any
-                ] as ValidationMetadata[];
-                if (validationDecs) {
-                  for (const dec of Object.entries(validationDecs).map(
-                    ([k, v]) => ({ key: k, props: v })
+                if (property.validation) {
+                  for (const [vKey, vProps] of Object.entries(
+                    property.validation
                   )) {
-                    if (this.isValidatableByAttribute(dec.key)) {
-                      childDefinition.props[this.translate(dec.key)] =
-                        this.toAttributeValue(dec.key, dec.props);
+                    if (this.isValidatableByAttribute(vKey)) {
+                      childDefinition.props[this.translate(vKey)] =
+                        cloneDefinitionValue(
+                          this.toAttributeValue(
+                            vKey,
+                            vProps as ValidationMetadata
+                          )
+                        );
                       continue;
                     }
-                    if (this.isValidatableByType(dec.key)) {
-                      if (dec.key === HTML5InputTypes.DATE) {
+                    if (this.isValidatableByType(vKey)) {
+                      if (vKey === HTML5InputTypes.DATE) {
                         childDefinition.props[UIKeys.FORMAT] =
-                          dec.props.format || HTML5DateFormat;
+                          (vProps as ValidationMetadata)?.format ||
+                          HTML5DateFormat;
                       }
-                      childDefinition.props[UIKeys.TYPE] = dec.key;
+                      childDefinition.props[UIKeys.TYPE] = vKey;
                       continue;
                     }
-                    if (this.isCustomValidator(dec.key)) {
-                      props[UIKeys.SUB_TYPE] = dec.key;
-                      if (dec.props?.message) {
-                        props[UIKeys.VALIDATION_MESSAGE] = dec.props.message;
+                    if (this.isCustomValidator(vKey)) {
+                      props[UIKeys.SUB_TYPE] = vKey;
+                      if ((vProps as ValidationMetadata)?.message) {
+                        props[UIKeys.VALIDATION_MESSAGE] = cloneDefinitionValue(
+                          (vProps as ValidationMetadata).message
+                        );
                       }
                     }
                   }
                 }
 
                 if (!childDefinition.props[UIKeys.TYPE]) {
-                  const basicType = Metadata.type(
-                    model.constructor as Constructor,
-                    key as string
-                  ).name;
-                  childDefinition.props[UIKeys.TYPE] = this.translate(
-                    basicType.toLowerCase(),
-                    true
-                  );
+                  if (property.translatedType === undefined) {
+                    const basicType = Metadata.type(
+                      constructor as Constructor,
+                      property.key
+                    ).name;
+                    property.translatedType = this.translate(
+                      basicType.toLowerCase(),
+                      true
+                    );
+                  }
+                  childDefinition.props[UIKeys.TYPE] = property.translatedType;
                 }
 
                 childDefinition.props.value = formatByType(
@@ -770,14 +1035,16 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                     child.props = Object.assign({}, child.props, visibilityProps);
                   } else if (dec.key !== UIKeys.UILAYOUTPROP) {
                     child.props = Object.assign({}, child.props, {
-                      [dec.key]: uiProps,
+                      [dec.key]: cloneDefinitionValue(uiProps),
                     });
                     // Authored `hidden` metadata is resolved once into
                     // `visibility` and never emitted.
                     if (dec.key === UIKeys.HIDDEN)
                       delete (child.props as Record<string, unknown>)["hidden"];
                   } else {
-                    const { row, col, props } = dec.props as any;
+                    const { row, col, props } = cloneDefinitionValue(
+                      dec.props as any
+                    );
                     child.props = Object.assign(
                       {},
                       props || {},
@@ -799,9 +1066,14 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       }
     }
 
-    globalProps = Object.assign({}, props, globalProps, {
-      handlers: handlers || {},
-    });
+    globalProps = Object.assign(
+      {},
+      props ? cloneDefinitionValue(props) : props,
+      globalProps,
+      {
+        handlers: handlers ? cloneDefinitionValue(handlers) : {},
+      }
+    );
 
     children = this.sortChildrenByOrder(children);
 
