@@ -52,16 +52,6 @@ import { DecafComponent } from "./DecafComponent";
 import { IDecafSpinner } from "./interfaces/IDecafSpinner";
 import { IDecafRouter } from "./interfaces/IDecafRouter";
 import { IDecafToast } from "./interfaces/IDecafToast";
-import {
-  renderedByOf,
-  uiDecorationOf,
-  uiHandlersFor,
-  uiLayoutOf,
-  uiListModelOf,
-  uiModelOf,
-  uiPropertiesOf,
-  uiTypeOf,
-} from "../model/introspection";
 
 /**
  * @description A single decorator metadata entry compiled for a UI property.
@@ -208,6 +198,12 @@ function cloneDefinitionValue<T>(
  * It handles the translation of model properties to UI elements, applies validation rules, and manages different rendering flavors.
  * This class is designed to be extended by specific rendering implementations.
  *
+ * Class and property plans are memoized per metadata revision and read UI
+ * metadata through the restored static `Model` helpers (`Model.uiModelOf`,
+ * `Model.uiPropertiesOf`, `Model.uiDecorationOf`, `Model.uiTypeOf`,
+ * `Model.renderedBy`, and related readers) rather than a separate free-reader
+ * module. The `Model` static helpers are applied at import time.
+ *
  * @template T The type of the rendering result, defaults to void
  * @template R The type of the field definition, defaults to FieldDefinition<T>
  *
@@ -282,10 +278,10 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       name: constructor.name,
       parent,
       decorators: [
-        uiModelOf(constructor),
-        uiListModelOf(constructor),
-        uiHandlersFor(constructor),
-        uiLayoutOf(constructor),
+        Model.uiModelOf(constructor),
+        Model.uiListModelOf(constructor),
+        Model.uiHandlersFor(constructor),
+        Model.uiLayoutOf(constructor),
       ].filter(Boolean),
       gates: [
         ...getDecoratorVisibilityGates(constructor),
@@ -315,7 +311,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     model: CompiledModel
   ): CompiledProperty[] | undefined {
     if (model.properties !== undefined) return model.properties ?? undefined;
-    const keys = uiPropertiesOf(
+    const keys = Model.uiPropertiesOf(
       constructor as Constructor<Model>
     ) as (keyof Model)[] | undefined;
     if (!keys) {
@@ -326,13 +322,13 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
       Metadata.get(constructor, ValidationKeys.REFLECT) || {};
     model.properties = keys.map((key) => {
       const property = key as string;
-      const decorators = uiDecorationOf(
+      const decorators = Model.uiDecorationOf(
         constructor as Constructor<Model>,
         key
       );
       let type: any;
       try {
-        type = uiTypeOf(constructor as Constructor<Model>, key);
+        type = Model.uiTypeOf(constructor as Constructor<Model>, key);
       } catch (e: unknown) {
         if (!(e instanceof NotFoundError)) throw e;
       }
@@ -1203,7 +1199,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
     const constructor =
       Model.get(model.constructor.name) || Model.fromObject(model);
     if (!constructor) throw new InternalError("No model registered found");
-    const flavour = renderedByOf(model.constructor as Constructor<M>);
+    const flavour = Model.renderedBy(model.constructor as Constructor<M>);
 
     // @ts-expect-error for the var args type check
     return RenderingEngine.get(flavour).render(model, ...args);

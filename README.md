@@ -45,12 +45,15 @@ The UI Decorators library is an extension of `@decaf-ts/decorator-validation` an
 
 #### Entry Points
 
-The package is side-effect free on import (`sideEffects: false`) and exposes
-`installUiDecorators()` / `uninstallUiDecorators()` from the root entrypoint.
-Decorator factories install the runtime pack idempotently; the free `render`
-function and UI introspection helpers (`uiPropertiesOf`, `uiHiddenOn`, ...) are
-available without installation. The cross-package migration notes live at
-`workdocs/migrations/SAA-5410-explicit-install-facades.md` in the workspace root.
+Importing `@decaf-ts/ui-decorators` restores the static import-time contract:
+it loads `./overrides` and the model/UI override modules, which attach
+`Model.prototype.render`, restore the `Model` UI static readers
+(`Model.uiPropertiesOf`, `Model.uiHiddenOn`, ...), apply the validator
+translation override on `BaseValidator.prototype`, and register the UI
+`ModelBuilder` helpers in the shared `Metadata`
+`DecoratorCategories.MODEL_BUILDER` category. It also registers the package
+version with `Metadata.registerLibrary`. No separate setup step is required;
+the root and static override entries are declared in `package.json#sideEffects`.
 
 `@decaf-ts/ui-decorators` is the main framework-neutral entry point. It also
 publishes two flat subpaths:
@@ -147,45 +150,29 @@ Graph decorators and graph metadata no longer live here; import them from
 `@decaf-ts/as-graph/shared`. `@decaf-ts/ui-decorators` keeps the UI-model
 decorators (`@uimodel`, `@uielement`, `@hidden`) that node classes still use.
 
-## Runtime installation and introspection
+## Runtime statics and introspection
 
-The package is side-effect free on import and no longer registers its library
-version or patches `Model`/`BaseValidator`/`ModelBuilder` as a side effect.
-Use the idempotent facade and free introspection helpers:
+Importing `@decaf-ts/ui-decorators` restores the static import-time contract:
+it loads `./overrides` and the model/UI override modules, which attach
+`Model.prototype.render`, restore the `Model` UI static readers, apply the
+validator translation override on `BaseValidator.prototype`, and register the
+UI `ModelBuilder` helpers in the shared `Metadata`
+`DecoratorCategories.MODEL_BUILDER` category. It also registers the package
+version with `Metadata.registerLibrary`. No separate setup step is required;
+`package.json#sideEffects` lists the root and static override entries.
 
 ```typescript
-import {
-  installUiDecorators,
-  uninstallUiDecorators,
-  render,
-  renderedByOf,
-  uiPropertiesOf,
-  uiDecorationOf,
-  uiModelOf,
-  uiElementOf,
-  uiListModelOf,
-  uiHandlersFor,
-  uiLayoutOf,
-  uiIsHidden,
-  uiIsHiddenOn,
-  uiHiddenOn,
-  uiTypeOf,
-  uiListItems,
-} from "@decaf-ts/ui-decorators";
+import { Model } from "@decaf-ts/decorator-validation";
+import "@decaf-ts/ui-decorators";
 
-installUiDecorators(); // installs Model.prototype.render, UI statics, validator translation, builder helpers
-const definition = render(user, { operation: "create" });
-const uiProps = uiPropertiesOf(user);
-
-uninstallUiDecorators();
+const definition = user.render({ operation: "create" });
+const uiProps = Model.uiPropertiesOf(User);
+const renderedBy = Model.renderedBy(User);
 ```
 
-UI model/element/field decorator factories call `installUiDecorators()`
-automatically. `render(model, ...)` works without installation but still
-requires a registered `RenderingEngine`. The formerly side-effectful
-`model/overrides` module now only imports the type augmentation `./model`; the
-runtime helpers are installed by `installUiDecorators()`.
-`package.json#sideEffects` is `false`.
+UI model/element/field decorator factories rely on the same import-time
+overrides. A registered `RenderingEngine` is still required for
+`Model.prototype.render(...)` to render a definition.
 
 ## Basic Usage
 
@@ -248,25 +235,21 @@ name.
 
 ### Rendering a model
 
-`Model.prototype.render(...)` is installed by `installUiDecorators()` (also
-called by the UI decorator factories) and delegates to the active
-`RenderingEngine`. The free `render(model, ...)` function is available without
-installation. A rendering engine **must be registered first** (for example by
-importing `@decaf-ts/for-angular` or by constructing your own engine subclass).
-Without one, `render()` throws.
+`Model.prototype.render(...)` is attached when `@decaf-ts/ui-decorators` is
+imported and delegates to the active `RenderingEngine`. A rendering engine
+**must be registered first** (for example by importing
+`@decaf-ts/for-angular` or by constructing your own engine subclass). Without
+one, `render()` throws.
 
 ```typescript
-import { RenderingEngine, render } from "@decaf-ts/ui-decorators";
+import { RenderingEngine } from "@decaf-ts/ui-decorators";
 // Importing a framework integration (e.g. @decaf-ts/for-angular) registers
 // the "angular" engine flavour.
 const definition = RenderingEngine.get("angular").render(user, {
   operation: "create",
 });
 
-// Free function (no install needed):
-const renderedUI = render(user, { operation: "create" });
-
-// Or route through the model itself once installUiDecorators() ran:
+// Or route through the model itself:
 const viaModel = user.render({ operation: "create" });
 ```
 
@@ -847,11 +830,12 @@ with `CancelledError`.
 ## FAQ and Known Issues
 
 **Why does `model.render()` throw?**
-Either no rendering engine is registered, or `installUiDecorators()` has not run
-(so `Model.prototype.render` is absent). Import a rendering integration (for
-example `@decaf-ts/for-angular`) or construct a `RenderingEngine` subclass so
-its flavour is registered, and call `installUiDecorators()` (or use the free
-`render(model, ...)` function).
+Either no rendering engine is registered, or `@decaf-ts/ui-decorators` has not
+been imported (so `Model.prototype.render` is absent). Import
+`@decaf-ts/ui-decorators` and a rendering integration (for example
+`@decaf-ts/for-angular`) or construct a `RenderingEngine` subclass so its
+flavour is registered; calling `user.render(...)` then renders through that
+engine.
 
 **Why is `props.hidden` missing from the rendered definition?**
 `props.hidden` is an authored input only: the engine resolves it once and
@@ -894,18 +878,19 @@ related helpers are exported from the package root
 (`@decaf-ts/ui-decorators`).
 
 **How do I inspect authored hidden visibility statically?**
-Use the free functions `uiHiddenOn(model, prop)` / `uiIsHiddenOn(model, prop)`
-to get the hidden CRUD operations (`CrudOperationKeys[] | false`), or pass a
-third operation argument for a single-operation boolean. After
-`installUiDecorators()` the same reads are available as `Model.uiHiddenOn` /
-`Model.uiIsHiddenOn` (aliases).
+Use the `Model` statics `Model.uiHiddenOn(model, prop)` /
+`Model.uiIsHiddenOn(model, prop)` to get the hidden CRUD operations
+(`CrudOperationKeys[] | false`), or pass a third operation argument for a
+single-operation boolean. Importing `@decaf-ts/ui-decorators` attaches them at
+import time.
 
 **Why are validation messages not translated?**
-Call `installUiDecorators()` and set `BaseValidator.translateService` (or
-`UIValidator.translateService`) to an object exposing `translate(...)`. The
-facade installs the translation delegation on `BaseValidator.prototype`; message
-formatting falls back to the original decorator-validation message when unset.
-Reset the static to `undefined` after tests.
+Import `@decaf-ts/ui-decorators` and set `BaseValidator.translateService` (or
+`UIValidator.translateService`) to an object exposing `translate(...)`.
+Importing the package patches `BaseValidator.prototype.getMessage` so validators
+with a translation service delegate message formatting to it, while validators
+without one fall back to the original decorator-validation message. Reset the
+static to `undefined` after tests.
 
 ## Coding Principles
 

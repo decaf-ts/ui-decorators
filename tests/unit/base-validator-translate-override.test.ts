@@ -4,11 +4,7 @@ import {
   MinValidator,
   RequiredValidator,
 } from "@decaf-ts/decorator-validation";
-import {
-  installUiDecorators,
-  UIValidator,
-  uninstallUiDecorators,
-} from "../../src";
+import { UIValidator } from "../../src";
 
 class TestUIValidator extends UIValidator {
   constructor() {
@@ -33,13 +29,11 @@ describe("BaseValidator translateService override", function () {
   beforeEach(() => {
     (BaseValidator as any).translateService = undefined;
     (UIValidator as any).translateService = undefined;
-    installUiDecorators();
   });
 
   afterEach(() => {
     (BaseValidator as any).translateService = undefined;
     (UIValidator as any).translateService = undefined;
-    uninstallUiDecorators();
   });
 
   it("(a) keeps message formatting unchanged when no translateService is set", function () {

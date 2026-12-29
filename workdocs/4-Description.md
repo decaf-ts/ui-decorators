@@ -12,12 +12,15 @@ The UI Decorators library is an extension of `@decaf-ts/decorator-validation` an
 
 #### Entry Points
 
-The package is side-effect free on import (`sideEffects: false`) and exposes
-`installUiDecorators()` / `uninstallUiDecorators()` from the root entrypoint.
-Decorator factories install the runtime pack idempotently; the free `render`
-function and UI introspection helpers (`uiPropertiesOf`, `uiHiddenOn`, ...) are
-available without installation. The cross-package migration notes live at
-`workdocs/migrations/SAA-5410-explicit-install-facades.md` in the workspace root.
+Importing `@decaf-ts/ui-decorators` restores the static import-time contract:
+it loads `./overrides` and the model/UI override modules, which attach
+`Model.prototype.render`, restore the `Model` UI static readers
+(`Model.uiPropertiesOf`, `Model.uiHiddenOn`, ...), apply the validator
+translation override on `BaseValidator.prototype`, and register the UI
+`ModelBuilder` helpers in the shared `Metadata`
+`DecoratorCategories.MODEL_BUILDER` category. It also registers the package
+version with `Metadata.registerLibrary`. No separate setup step is required;
+the root and static override entries are declared in `package.json#sideEffects`.
 
 `@decaf-ts/ui-decorators` is the main framework-neutral entry point. It also
 publishes two flat subpaths:

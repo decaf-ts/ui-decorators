@@ -16,7 +16,6 @@ import {
 import { OperationKeys } from "@decaf-ts/db-decorators";
 import { getUIAttributeKey } from "./utils";
 import { appendVisibilityGate } from "./visibility";
-import { installUiDecorators } from "../extensions";
 
 let anonymousVisibilityGateId = 0;
 
@@ -44,11 +43,17 @@ function writeVisibilityMetadata(
   );
 }
 
+/**
+ * @description Marks a UI element as conditionally visible based on a predicate.
+ * @summary Marks a UI element as conditionally visible based on a predicate.
+ * @param {any} predicate - The predicate input.
+ * @param {any} options - The options input.
+ * @returns {any} The resulting value.
+ */
 export function visibleIf(
   predicate: UIVisibilityPredicate | UIVisibilityPredicate[],
   options: { id?: string; kind?: UIVisibilityGateKind } = {}
 ) {
-  installUiDecorators();
   const predicates = Array.isArray(predicate) ? predicate : [predicate];
   const kind = options.kind ?? "show";
   const ids = visibilityGateIds(predicates, options.id);
@@ -178,7 +183,6 @@ export function renderIf(...namespaces: string[]) {
 export function uiorder(
   order: number | typeof UIKeys.FIRST | typeof UIKeys.LAST = UIKeys.FIRST
 ) {
-  installUiDecorators();
   return function uiorder(object: any, propertyKey?: any) {
     return propMetadata(getUIAttributeKey(propertyKey, UIKeys.ORDER), order)(
       object,
@@ -278,7 +282,6 @@ export function uielement(
   props?: Record<string, any>,
   serialize: boolean = false
 ) {
-  installUiDecorators();
   return (original: any, propertyKey?: any) => {
     if (typeof tag === "object") {
       props = tag;
@@ -346,7 +349,6 @@ export function uiprop(
   propName: string | undefined = undefined,
   stringify: boolean = false
 ) {
-  installUiDecorators();
   return (target: any, propertyKey?: any) => {
     const metadata: UIPropMetadata = {
       name: propName || propertyKey,
@@ -420,7 +422,6 @@ export function uichild(
   isArray: boolean = false,
   serialize: boolean = false
 ) {
-  installUiDecorators();
   return (target: any, propertyKey?: any) => {
     const metadata: UIElementMetadata = {
       tag: tag,
@@ -497,7 +498,6 @@ export function uilistprop(
   propName: string | undefined = undefined,
   props?: Record<string, any>
 ) {
-  installUiDecorators();
   return (target: any, propertyKey?: any) => {
     const metadata: Partial<UIListPropMetadata> = {
       name: propName || propertyKey,
@@ -561,7 +561,6 @@ export function uilistprop(
  *   LayoutContainer->>RenderingEngine: Return positioned element
  */
 export function uilayoutprop(col: UILayoutCol = 1, row: number = 1) {
-  installUiDecorators();
   return (target: any, propertyKey?: any) => {
     const metadata: UILayoutPropMetadata = {
       name: propertyKey,
@@ -638,7 +637,6 @@ export function uilayoutprop(col: UILayoutCol = 1, row: number = 1) {
  *   PaginationController->>UI: Render current page properties
  */
 export function uipageprop(page: number = 1) {
-  installUiDecorators();
   return function uipageprop(original: any, propertyKey?: any) {
     return propMetadata(getUIAttributeKey(propertyKey, UIKeys.PAGE), page)(
       original,
@@ -670,14 +668,26 @@ export function uion(
   event: UIEventName,
   handler: UIEventHandler
 ): (original: object, propertyKey?: string) => void;
+/**
+ * @description Declares UI rendering metadata on a model property or class.
+ * @summary Declares UI rendering metadata on a model property or class.
+ * @param {any} events - The events input.
+ * @returns {any} The resulting value.
+ */
 export function uion(
   events: Record<string, UIEventHandler>
 ): (original: object, propertyKey?: string) => void;
+/**
+ * @description Declares UI rendering metadata on a model property or class.
+ * @summary Declares UI rendering metadata on a model property or class.
+ * @param {any} event - The event input.
+ * @param {any} handler - The handler input.
+ * @returns {any} The resulting value.
+ */
 export function uion(
   event: UIEventName | Record<string, UIEventHandler>,
   handler?: UIEventHandler
 ) {
-  installUiDecorators();
   return function uion(original: object, propertyKey?: string) {
     propMetadata(getUIAttributeKey(propertyKey as string, UIKeys.EVENTS), {
       ...(typeof event === "object" ? event : { [event]: handler }),
@@ -748,7 +758,6 @@ export function uitablecol(
   sequence: number | typeof UIKeys.FIRST | typeof UIKeys.LAST = UIKeys.LAST,
   valueParserFn?: UIFunctionLike
 ) {
-  installUiDecorators();
   return (target: any, propertyKey?: any) => {
     const metadata: Partial<UIListPropMetadata> = {
       name: propertyKey,

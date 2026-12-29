@@ -132,7 +132,18 @@
   },
   "main": "./lib/cjs/index.cjs",
   "module": "./lib/esm/index.js",
-  "sideEffects": false,
+  "sideEffects": [
+    "./lib/esm/index.js",
+    "./lib/cjs/index.cjs",
+    "./lib/esm/overrides/index.js",
+    "./lib/cjs/overrides/index.cjs",
+    "./lib/esm/overrides/ModelBuilderExtensions.js",
+    "./lib/cjs/overrides/ModelBuilderExtensions.cjs",
+    "./lib/esm/model/overrides.js",
+    "./lib/cjs/model/overrides.cjs",
+    "./lib/esm/ui/overrides.js",
+    "./lib/cjs/ui/overrides.cjs"
+  ],
   "overrides": {
     "open": "^11.0.4",
     "glob": "^14.0.7",
