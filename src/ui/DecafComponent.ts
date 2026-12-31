@@ -1,17 +1,140 @@
 import { LoggedClass } from "@decaf-ts/logging";
-import {
-  CrudOperationKeys,
-  UIEventHandler,
-  UIEventProperty,
-  UIFunctionLike,
-} from "./types";
+import { UIEventProperty, UIFunctionLike } from "./types";
 import { Model } from "@decaf-ts/decorator-validation";
 import { IRepository, OperationKeys } from "@decaf-ts/db-decorators";
 import { DecafEventHandler } from "./DecafEventHandler";
-import { DecafTranslateService } from "./DecafTranslateService";
 import { isClassConstructor } from "./utils";
 
-type PrimaryKeyType = string | number | bigint;
+/**
+ * @description Resolved callbacks of a component, keyed by handler or event name.
+ * @summary The one type behind the `events` and `handlers` registries, shared by the base class and
+ * by framework subclasses that expose the registry through another source (such as a signal).
+ * @typedef CallbackRegistry
+ * @memberOf module:ui-decorators/ui
+ */
+export type CallbackRegistry = Record<string, UIFunctionLike>;
+
+/**
+ * @description A registry as a component member holds it: the {@link CallbackRegistry} record, a
+ * callable returning it (a signal-like source), or an updatable source.
+ * @summary Subclasses may expose their registries through a signal; the base class accepts every
+ * shape so the same parser writes into a plain record or a signal-backed registry.
+ * @typedef CallbackRegistrySource
+ * @memberOf module:ui-decorators/ui
+ */
+export type CallbackRegistrySource =
+  | CallbackRegistry
+  | (() => CallbackRegistry)
+  | { update(fn: (value: CallbackRegistry) => CallbackRegistry): void };
+
+/**
+ * @description Resolves one event factory into its callback.
+ * @summary The factory is invoked once. When it returns a class, the member named like the event
+ * key is the callback (none when the class has no such member). Any other result keeps the original
+ * function, so an inline arrow receives the hook arguments later. A factory returning a promise
+ * (`async () => Class`) also resolves the class; when the promise settles with neither a class nor
+ * a function, the original function is the callback.
+ * @param key - Event name, also the class member that handles it.
+ * @param fn - Event factory declared by the decorator.
+ * @return The callback, or undefined when the resolved class has no member for the key.
+ * @function resolveEvent
+ * @memberOf module:ui-decorators/ui
+ */
+export function resolveEvent(
+  key: string,
+  fn: UIFunctionLike
+): UIFunctionLike | undefined {
+  const evt = fn();
+  if (evt && typeof (evt as { then?: unknown }).then === "function") {
+    return async function (this: unknown, ...args: unknown[]): Promise<unknown> {
+      const resolved = await evt;
+      if (
+        isClassConstructor<Record<string, UIFunctionLike | undefined>>(
+          resolved
+        )
+      ) {
+        return new resolved()[key]?.apply(this, args);
+      }
+      return (
+        (typeof resolved === "function" ? resolved : fn) as UIFunctionLike
+      ).apply(this, args);
+    };
+  }
+  if (
+    isClassConstructor<Record<string, UIFunctionLike | undefined>>(evt)
+  ) {
+    return new evt()[key] as UIFunctionLike | undefined;
+  }
+  return fn;
+}
+
+/**
+ * @description Resolves one handler declaration into its callback.
+ * @summary A handler class is instantiated and its member named like the key is the callback; when
+ * the class has no such member, `handle` is used. Plain functions are kept as is. The callback is
+ * unbound: callers bind it to the component when they invoke it.
+ * @param key - Handler name, also the class member that handles it.
+ * @param fn - Handler declared by the decorator (class or function).
+ * @return The callback.
+ * @function resolveHandler
+ * @memberOf module:ui-decorators/ui
+ */
+export function resolveHandler(key: string, fn: UIFunctionLike): UIFunctionLike {
+  if (!isClassConstructor<DecafEventHandler>(fn)) return fn;
+  const clazz = new fn() as DecafEventHandler;
+  return (key in clazz
+    ? clazz[key as keyof DecafEventHandler]
+    : clazz.handle) as UIFunctionLike;
+}
+
+/**
+ * @description Writes resolved callbacks into an `events` or `handlers` registry.
+ * @summary The registry is a plain record or a signal-like source, so both shapes are accepted: a
+ * source exposing `update` is merged through it, a plain record is assigned key by key.
+ * @param registry - Registry to write into.
+ * @param resolved - Callbacks keyed by event name.
+ * @function writeRegistry
+ * @memberOf module:ui-decorators/ui
+ */
+export function writeRegistry(registry: unknown, resolved: UIEventProperty): void {
+  if (typeof registry === "function" && "update" in registry) {
+    (
+      registry as {
+        update(fn: (value: UIEventProperty) => UIEventProperty): void;
+      }
+    ).update((current: UIEventProperty) => ({ ...current, ...resolved }));
+  } else if (registry && typeof registry === "object") {
+    Object.assign(registry, resolved);
+  }
+}
+
+/**
+ * @description Runs the `render` hooks of a component: handlers first, then events.
+ * @summary Each hook is awaited and bound to the component, and is called as
+ * `(component, name, value)`. Registries are read from the instance, as a callable source or a
+ * plain record.
+ * @param instance - Component whose resolved registries hold the hooks.
+ * @param name - Component name handed to the hooks.
+ * @param value - Component value handed to the hooks.
+ * @function runRenderHooks
+ * @memberOf module:ui-decorators/ui
+ */
+export async function runRenderHooks(
+  instance: unknown,
+  name: unknown,
+  value: unknown
+): Promise<void> {
+  const component = instance as Record<string, unknown>;
+  for (const key of ["handlers", "events"]) {
+    const registry =
+      typeof component[key] === "function"
+        ? (component[key] as () => Record<string, unknown>)()
+        : component[key];
+    const hook = (registry as Record<string, unknown> | undefined)?.["render"];
+    if (typeof hook === "function")
+      await hook.bind(instance)(instance, name, value);
+  }
+}
 
 /**
  * @description Base class for all Decaf UI components
@@ -27,7 +150,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * When set, this property provides the component with access to the model's schema, validation rules,
    * and metadata needed for rendering and data operations.
    */
-  model!: M | Model | string | undefined;
+  model: any;
 
   /**
    * @description Primary key value of the current model instance.
@@ -36,7 +159,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * specific records, such as read, update, and delete operations. The value corresponds to
    * the field designated as the primary key in the model definition.
    */
-  modelId?: PrimaryKeyType | PrimaryKeyType[];
+  modelId?: any;
 
   /**
    * @description Pre-built filtering expression applied to repository queries.
@@ -50,7 +173,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * @summary Indicates which key should be compared to `modelId` when `filter` is not provided.
    * Defaults to the configured primary key so overrides are only needed for custom lookups.
    */
-  filterBy!: string;
+  filterBy!: any;
 
   /**
    * @description The CRUD operation type to be performed on the model.
@@ -61,7 +184,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    *
    * @type {OperationKeys}
    */
-  operation?: OperationKeys;
+  operation?: any;
 
   /**
    * @description Router instance for programmatic navigation.
@@ -79,7 +202,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * component instances within a larger application structure. It serves as a human-readable
    * identifier that helps distinguish between multiple instances of the same component type.
    */
-  name!: string;
+  name!: any;
 
   /**
    * @description Parent component identifier for hierarchical component relationships.
@@ -88,7 +211,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * proper nesting and organization of components within a layout. It can be used to track
    * component dependencies and establish component hierarchies for rendering and event propagation.
    */
-  childOf!: string | undefined;
+  childOf!: any;
 
   /**
    * @description Unique identifier for the component instance.
@@ -96,15 +219,15 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * This UID is used for DOM element identification, component tracking, and debugging purposes.
    * By default, it generates a random 16-character value, but it can be explicitly set via input.
    */
-  uid?: PrimaryKeyType;
+  uid?: any;
 
   /**
    * @description Primary key field name for the data model.
    * @summary Specifies which field in the model should be used as the primary key.
    * This is typically used for identifying unique records in operations like update and delete.
    * If not explicitly set, it defaults to the repository's configured primary key or 'id'.
-1   */
-  pk!: string;
+   */
+  pk!: any;
 
   /**
    * @description Translation service for application internationalization.
@@ -113,7 +236,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * on the current locale setting, enabling multilingual support throughout the application.
    * @protected
    */
-  translateService!: DecafTranslateService;
+  translateService!: any;
 
   /**
    * @description Angular change detection service for manual change detection control.
@@ -129,18 +252,18 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * @description Controls field visibility based on CRUD operations.
    * @summary Can be a boolean or an array of operation keys where the field should be hidden.
    */
-  hidden?: boolean | CrudOperationKeys[];
+  hidden?: any;
 
   /**
    * @description Label for the file upload field.
    * @summary Provides a user-friendly label for the file upload input.
    */
-  label?: string;
+  label?: any;
 
   /**
    * @description Whether the field is read-only.
    */
-  readonly?: boolean;
+  readonly?: any;
 
   /**
    * @description Flag to enable or disable dark mode support for the component.
@@ -150,7 +273,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * dark palette class to its DOM element. By default, dark mode support is disabled.
    * @protected
    */
-  protected enableDarkMode: boolean = true;
+  protected enableDarkMode: any = true;
 
   /**
    * @description Flag to enable or disable dark mode support for the component.
@@ -160,7 +283,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * dark palette class to its DOM element. By default, dark mode support is disabled.
    * @protected
    */
-  protected isDarkMode: boolean = false;
+  protected isDarkMode: any = false;
 
   /**
    * @description Current locale identifier for component internationalization.
@@ -169,7 +292,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * the default application locale for this specific component instance, enabling per-component
    * localization when needed.
    */
-  locale?: string;
+  locale?: any;
 
   /**
    * @description Configuration for list item rendering behavior.
@@ -179,7 +302,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * identifies which component should be used to render each item in a list.
    * Additional properties can be included to customize the rendering behavior.
    */
-  item: Record<string, unknown> = { tag: "" };
+  item: any = { tag: "" };
 
   /**
    * @description Dynamic properties configuration for runtime customization.
@@ -189,7 +312,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * this object are parsed and applied to the component instance through the parseProps method,
    * enabling customizable component behavior based on external configuration.
    */
-  props: Record<string, unknown> = {};
+  props: any = {};
 
   /**
    * @description Base route path for component navigation.
@@ -198,14 +321,14 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * different operations or views. The route helps establish the component's position in the
    * application's routing hierarchy.
    */
-  route?: string = "";
+  route?: any = "";
 
   /**
    * @description Controls whether borders are displayed around the component.
    * @summary Boolean flag that determines if the component should be visually outlined with borders.
    * When true, borders are shown to visually separate the component from surrounding content.
    */
-  borders: boolean = false;
+  borders: any = false;
 
   /**
    * @description Component name identifier for logging and localization contexts.
@@ -213,7 +336,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * and as a base for locale resolution.
    * @protected
    */
-  protected componentName?: string;
+  protected componentName?: any;
 
   /**
    * @description Root key for component locale context resolution.
@@ -222,7 +345,7 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * load appropriate translation resources and locale-specific configurations.
    * @protected
    */
-  protected localeRoot?: string;
+  protected localeRoot?: any;
 
   /**
    * @description Current value of the component.
@@ -271,11 +394,13 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
    * certain operations that require initialization can be performed.
    * @default false
    */
-  protected initialized: boolean = false;
+  protected initialized: any = false;
 
-  protected events: UIEventProperty = {};
+  /** @description Event callback registry populated by {@link parseEvents}. */
+  public events: CallbackRegistrySource = {};
 
-  protected handlers: UIEventProperty = {};
+  /** @description Decorator handler registry populated by {@link parseHandlers}. */
+  public handlers: CallbackRegistrySource = {};
 
   protected constructor() {
     super();
@@ -352,63 +477,43 @@ export abstract class DecafComponent<M extends Model> extends LoggedClass {
 
   /**
    * @description Normalizes handler definitions into executable functions.
-   * @summary Iterates through a handlers map and ensures each entry is stored as a callable
-   * function on the component. Plain functions are stored directly, while handler classes are
-   * instantiated so their `handle` method (or a keyed override) becomes the registered handler.
-   * This allows decorators to accept either inline functions or handler classes transparently.
-   * @template T Extends `DecafEventHandler` to constrain handler class types.
+   * @summary A handler class is instantiated and its method named like the key becomes the registered
+   * handler; when the class has no such member, `handle` is used. Plain functions are stored as is.
+   * The registered functions are unbound: the render hook binds them to the component when it calls them.
    * @param handlers - Dictionary of handler names mapped to functions or handler constructors.
-   * @param instance - Optional target handler instance; defaults to the current component.
+   * @param instance - Component that receives the resolved handlers.
+   * @return The resolved handlers keyed by name.
    */
-  protected parseHandlers<T extends DecafEventHandler>(
+  protected parseHandlers(
     handlers: UIEventProperty,
-    instance: T
+    instance: DecafComponent<Model>
   ): UIEventProperty {
     const result: UIEventProperty = {};
     Object.entries(handlers).forEach(([key, fn]) => {
-      if (isClassConstructor<DecafEventHandler>(fn)) {
-        const clazz = new fn() as DecafEventHandler;
-        const event =
-          key in clazz ? clazz[key as keyof DecafEventHandler] : clazz.handle;
-        result[key] = event;
-        instance.handlers[key] = event;
-      } else {
-        result[key] = fn;
-        instance.handlers[key] = fn;
-      }
+      result[key] = resolveHandler(key, fn as UIFunctionLike);
     });
+    writeRegistry(instance.handlers, result);
     return result;
   }
 
   /**
    * @description Registers event callbacks on the component instance.
-   * @summary Processes an events map produced by decorators where each value can be a factory
-   * returning a function or a component constructor. When a constructor is returned, the method
-   * matching the event key is instantiated and stored; otherwise the produced function is
-   * assigned directly. This enables flexible event binding definitions for derived components.
-   * @template T Extends `DecafComponent<Model>` to scope acceptable event owners.
-   * @param events - Dictionary of event names mapped to function factories or component constructors.
-   * @param instance - Optional component instance to receive the events; defaults to `this`.
+   * @summary Each value is a factory resolved by {@link resolveEvent}; the callbacks are written into
+   * the `events` registry of the instance. A registry may be a plain record or a signal-like source.
+   * @param events - Dictionary of event names mapped to function factories.
+   * @param instance - Component that receives the resolved events.
+   * @return The resolved events keyed by name.
    */
-  protected parseEvents<T extends DecafComponent<Model>>(
+  protected parseEvents(
     events: UIEventProperty,
-    instance: T
+    instance: DecafComponent<Model>
   ): UIEventProperty {
     const result: UIEventProperty = {};
     Object.entries(events).forEach(([key, fn]) => {
-      const name = key as string;
-      const evt = (fn as UIFunctionLike)();
-      if (isClassConstructor<T>(evt)) {
-        const fn = new evt()[key as keyof T] as UIEventHandler;
-        if (fn) {
-          result[name] = fn;
-          instance.events[name] = fn;
-        }
-      } else {
-        result[name] = fn;
-        instance.events[name] = fn;
-      }
+      const handler = resolveEvent(key, fn as UIFunctionLike);
+      if (handler) result[key] = handler;
     });
+    writeRegistry(instance.events, result);
     return result;
   }
 }
