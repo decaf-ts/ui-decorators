@@ -11,6 +11,7 @@ export * from "./overrides";
 
 export * from "./constants";
 export * from "./decorators";
+export * from "./routes";
 export * from "./errors";
 export * from "./Rendering";
 export * from "./types";
