@@ -1,3 +1,4 @@
+import { it } from "@decaf-ts/for-testing";
 import {
   FieldDefinition,
   RenderingEngine,
@@ -78,6 +79,7 @@ describe("Rendering Engine", () => {
       operation: "create",
       test: "1",
       handlers: {},
+      visibility: { hidden: false },
     });
     expect(definition.children).toBeDefined();
     if (!definition.children) throw new Error("Children not defined");
@@ -112,7 +114,6 @@ describe("Rendering Engine", () => {
         minlength: 5,
         different: "email",
         placeholder: `translation.demo.name.placeholder`,
-        hidden: ["update"],
       },
       birthdate: {
         required: true,
@@ -150,6 +151,9 @@ describe("Rendering Engine", () => {
               {
                 name: key,
                 operation: "create",
+                // Every element carries a resolved boolean and
+                // no authored `hidden` value.
+                visibility: { hidden: false },
               },
               propsExpectancy,
               key === "id" ? { order: 0 } : {}
@@ -222,7 +226,10 @@ describe("Rendering Engine", () => {
       const def = engine["toFieldDefinition"](model, globalProps);
 
       expect(def.tag).toEqual("decaf-crud-form");
-      expect(def.props).toEqual(globalProps);
+      expect(def.props).toEqual({
+        ...globalProps,
+        visibility: { hidden: false },
+      });
       expect(def.children).toHaveLength(Object.keys(model).length);
 
       const neighborDef = (
@@ -234,6 +241,7 @@ describe("Rendering Engine", () => {
         name: "NeighborModel",
         childOf: "neighbor",
         model: undefined,
+        visibility: { hidden: false },
       });
       expect(neighborDef.children).toHaveLength(
         Object.keys(model.neighbor).length
@@ -247,6 +255,7 @@ describe("Rendering Engine", () => {
         ...globalProps,
         name: "AddressModel",
         childOf: "neighbor.address",
+        visibility: { hidden: false },
       });
       expect(addressDef.children).toHaveLength(
         Object.keys(model.neighbor.address).length
@@ -266,7 +275,10 @@ describe("Rendering Engine", () => {
       const def = engine["toFieldDefinition"](model, globalProps);
 
       expect(def.tag).toEqual("decaf-crud-form");
-      expect(def.props).toEqual(globalProps);
+      expect(def.props).toEqual({
+        ...globalProps,
+        visibility: { hidden: false },
+      });
       expect(def.children).toHaveLength(Object.keys(model).length);
 
       const neighborDef = (
@@ -279,6 +291,7 @@ describe("Rendering Engine", () => {
         name: "NeighborModel",
         childOf: "neighbor",
         model: nModel,
+        visibility: { hidden: false },
       });
       expect(neighborDef.children).toHaveLength(
         Object.keys(new NeighborModel({})).length
@@ -293,6 +306,7 @@ describe("Rendering Engine", () => {
         name: "AddressModel",
         childOf: "neighbor.address",
         model: nModel,
+        visibility: { hidden: false },
       });
       expect(addressDef.children).toHaveLength(
         Object.keys(new AddressModel({})).length
@@ -464,6 +478,15 @@ describe("Rendering Engine", () => {
       operation: "read",
       namespaces: ["tenant:beta"],
     });
-    expect(betaDef.children).toBeUndefined();
+    expect(betaDef.children?.map((child) => child.props?.name)).toEqual([
+      "hiddenForBeta",
+    ]);
+    const hiddenForBeta = betaDef.children?.find(
+      (child) => child.props?.name === "hiddenForBeta"
+    );
+    expect(hiddenForBeta?.props.visibility?.hidden).toBe(true);
+    // hideFor authors a namespace gate, not an authored `hidden` value, and
+    // authored visibility is never emitted.
+    expect(hiddenForBeta?.props.hidden).toBeUndefined();
   });
 });

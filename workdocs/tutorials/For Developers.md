@@ -50,9 +50,9 @@ The following npm scripts are available for development:
 - `postinstall` - will run only on the first installation to trigger the dep update. Will self-delete;
 - `flash-forward` - updates all dependencies. Take care, This may not be desirable is some cases;
 - `reset` - updates all dependencies. Take care, This may not be desirable is some cases;
-- `build` - builds the code (via gulp `gulpfile.js`) in development mode (generates `lib` and `dist` folder);
-- `build:prod` - builds the code (via gulp `gulpfile.js`) in production mode (generates `lib` and `dist` folder);
-- `test` - default project test script, defaults to `test:unit`;
+- `build` - builds the code with `build-scripts --dev` (generates `lib` and `dist`);
+- `build:prod` - builds the code with `build-scripts --prod` (generates `lib` and `dist`);
+- `test` - runs Jest with coverage and open-handle detection (`jest --runInBand --coverage --detectOpenHandles`);
 - `test:unit` - runs unit tests;
 - `test:integration` - runs it tests;
 - `test:all` - runs all tests;
@@ -89,15 +89,15 @@ Please configure your IDE to recognize these files and perform automatic validat
 
 Preconfigured Jest based testing:
 
-- `npm run test` - default repository test script. defaults to `test:unit`;
-- `npm run test:unit` - unit tests under the `tests/unit` folder without coverage;
-- `npm run test:all` - include a dist/bundle test under `tests/bundling` (helps with circular dependencies dist test);
-- `npm run test:bundling` - integration tests under the `tests/integration` folder;
+- `npm run test` - runs Jest with coverage (default test script);
+- `npm run test:unit` - unit tests under `tests/unit`;
+- `npm run test:integration` - integration tests under `tests/integration`;
+- `npm run test:all` - all tests under `tests/`;
 - `npm run test:circular` - stores coverage results under `workdocs/coverage`;
 - `npm run coverage` - stores coverage & test reports under `workdocs/reports`;
 - Coverage and test results will become part of exported docs;
 - ignores `cli.ts` from coverage since that is an executable file;
-- uses `jest.config.ts` as its base config;
+- uses `jest.config.cjs` as its base config;
 - uses `workdocs/reports/jest.coverage.config.ts` as its base config;
 - defines the coverage threshold in `workdocs/reports/jest.coverage.config.ts`;
 
@@ -302,7 +302,7 @@ Common commands for builds, tests, and documentation generation are available in
  - Jest integration:
    - `tests/Unit Tests` - Runs all unit tests (analog to `test:unit`)
    - `tests/Integration Tests` - Runs all integration tests (analog to `test:integration`)
-   - `tests/Bundling Tests` - Runs the dist and bundling tests (analog to `test:bundling`)
+   - `tests/Integration Tests` - Runs integration tests (analog to `test:integration`)
    - `All Tests` - Runs all tests (analog to `test:all`)
 
  - Node integration:

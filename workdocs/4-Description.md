@@ -10,19 +10,53 @@ The UI Decorators library is an extension of `@decaf-ts/decorator-validation` an
 - **CRUD Operation Support**: Controls element visibility and behavior based on the current CRUD operation (Create, Read, Update, Delete)
 - **List Rendering**: Special support for rendering collections of models as lists with customizable item templates
 
+#### Entry Points
+
+Importing `@decaf-ts/ui-decorators` restores the static import-time contract:
+it loads `./overrides` and the model/UI override modules, which attach
+`Model.prototype.render`, restore the `Model` UI static readers
+(`Model.uiPropertiesOf`, `Model.uiHiddenOn`, ...), apply the validator
+translation override on `BaseValidator.prototype`, and register the UI
+`ModelBuilder` helpers in the shared `Metadata`
+`DecoratorCategories.MODEL_BUILDER` category. It also registers the package
+version with `Metadata.registerLibrary`. No separate setup step is required;
+the root and static override entries are declared in `package.json#sideEffects`.
+
+`@decaf-ts/ui-decorators` is the main framework-neutral entry point. It also
+publishes two flat subpaths:
+
+- **`@decaf-ts/ui-decorators/user-requests`** — the framework-agnostic User Request Resolution Engine: `@userRequest(reference)`, the static `UserRequestHandler` dispatch (`getHandler`, `getMetadata`, `handle`), `RenderingFacade`, `UserRequest`, and `CancelledError`. No Angular or DOM imports.
+- **`@decaf-ts/ui-decorators/plugin`** — the DOM-free plugin API: `definePlugin`, `defineBundle`, contribution decorators (`@panel`, `@page`, `@flow`, `@theme`, `@locale`, `@generator`), manifest parsing (`parsePluginManifest`), plugin errors, and the UI event decorators.
+
+Graph decorators and graph metadata moved to `@decaf-ts/as-graph/shared`; this
+package keeps the UI-model decorators (`@uimodel`, `@uielement`, `@hidden`) used
+by graph node classes.
+
 #### Class Decorators
 
-- **`@uimodel(tag?, props?)`**: Marks a class as a UI model and specifies how it should be rendered, including the HTML tag to use and additional properties
+- **`@uimodel(tag?, props?)`**: Marks a class as a UI model and specifies how it should be rendered, including the tag to use (defaults to the class name) and additional properties
 - **`@renderedBy(engine)`**: Specifies which rendering engine implementation should be used for a particular model
 - **`@uilistmodel(tag?, props?)`**: Defines how a model should be rendered when it appears as an item in a list
+- **`@uihandlers(props?)`**: Attaches class-level event handlers / renderer callbacks to the model
+- **`@uilayout(tag, colsMode?, rows?, props?)`**: Creates a layout container model with grid/flex configuration (applies `@uimodel` with layout metadata)
+- **`@uisteppedmodel(tag, pages?, paginated?, props?)`**: Creates a multi-page/stepped form model with optional pagination metadata (applies `@uimodel`)
+- **`@dashcomponent(tag?, dash?, props?)`**: Marks a model as a dashboard-selectable component and registers it in the dashboard registry (exported from the root)
 
 #### Property Decorators
 
 - **`@uiprop(propName?, stringify?)`**: Maps a model property to a UI component property, optionally with a different name or stringified
 - **`@uielement(tag, props?, serialize?)`**: Maps a model property to a specific UI element with custom properties
+- **`@uichild(clazz, tag, props?, isArray?, serialize?)`**: Maps a nested model property to a child model component with an optional tag override
 - **`@uilistprop(propName?, props?)`**: Maps a model property containing a list to a list container component
-- **`@hideOn(...operations)`**: Hides a property during specific CRUD operations
-- **`@hidden()`**: Completely hides a property in all UI operations
+- **`@uitablecol(sequence?, valueParserFn?)`**: Marks a list property as a table column and optionally formats cell values
+- **`@uilayoutprop(col, row?)`**: Places a property in a layout grid cell
+- **`@uipageprop(page?)`**: Assigns a property to a one-based page in a stepped form
+- **`@uiorder(order?)`**: Orders rendered fields (number or `UIKeys.FIRST` / `UIKeys.LAST`)
+- **`@hideOn(...operations)`**: Authors per-CRUD-operation visibility metadata that the engine resolves into `props.visibility.hidden`
+- **`@hidden()`**: Authors visibility metadata that hides a property in all UI operations; the engine resolves it into `props.visibility.hidden`
+- **`@hideFor(...namespaces)` / `@showFor(...namespaces)` / `@renderIf(...namespaces)`**: Namespace-based hide/show gates
+- **`@visibleIf(predicate, options?)`**: Custom visibility gate evaluated with the render context (`operation`, `namespace`/`namespaces`, `globalProps`, `evaluateFlag`)
+- **`@uion(event, handler)` / `@uion(events)`**, **`@uionclick(handler)`**, **`@uionrender(handler)`**: Lifecycle/interaction event bindings on rendered fields
 
 #### Rendering Engine
 
@@ -34,9 +68,27 @@ The abstract `RenderingEngine` class provides the foundation for implementing re
 - **Engine Management**: Registers and retrieves rendering engine implementations
 - **Extensibility**: Can be extended to support any UI framework or rendering strategy
 
+#### Visibility Interface
+
+The rendering engine resolves visibility exactly once per render pass and publishes a single authoritative decision at `props.visibility.hidden`:
+
+- **`props.visibility = { hidden: boolean }`** — the only visibility decision a UI consumer may read. It is resolved from the full render context: CRUD `operation`, `namespace`/`namespaces`, feature flags and `evaluateFlag`. `true` keeps the definition in the render tree but hides it; `false` renders it normally. It is present on the root and on every child.
+- **`props.hidden` (authored input only)** — `boolean | CrudOperationKeys[] | string | (ctx) => boolean`, resolved once into `visibility.hidden` and stripped from engine output. It is not part of the emitted contract.
+- **`hideSatisfied`** — removed. Neither `props` nor `FieldDefinition` exposes a mirror.
+- **`FieldDefinition.renderSatisfied === false`** — a distinct outcome from hidden: the definition is omitted entirely (used by `showFor`/`renderIf` show gates), whereas `visibility.hidden === true` keeps the definition in the tree (form participation still follows `includeHidden`).
+
+`ui-decorators` owns this interface: the decorators, `resolveAuthoredHidden`,
+`resolveVisibilityProps` and `ResolvedFieldDefinition`. Rendering engines
+(`for-angular`, `for-react`, `for-react-native`) implement it against those
+types; there is no contract version or shared fixture.
+
+- **`Model.uiHiddenOn(model, prop, op?)`** — static helper to query authored hidden visibility for a model property. Without `op` it returns the `CrudOperationKeys[]` hidden by the declared metadata (or `false`); with `op` it reports whether that property is hidden for the operation. `uiHiddenOn` is an alias over the canonical `Model.uiIsHiddenOn(model, prop, op?)` implementation.
+
 #### Integration with Validation
 
 The library seamlessly integrates with the validation system from `@decaf-ts/decorator-validation`, automatically applying validation rules to UI elements:
+
+- Validator messages respect a translation service: setting `BaseValidator.translateService` (or `UIValidator.translateService`, which delegates to the same service) routes message formatting through `translateService.translate`, falling back to the original decorated-validation formatting when no service is configured. Reset the static after tests using `BaseValidator.translateService = undefined` / `UIValidator.translateService = undefined`.
 
 - Required fields
 - Minimum and maximum values

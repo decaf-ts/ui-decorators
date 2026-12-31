@@ -11,11 +11,11 @@ If you have bug reports, questions or suggestions please [create a new issue](ht
 
 ## Contributing
 
-I am grateful for any contributions made to this project. Please read [this](./workdocs/98-Contributing.md) to get started.
+I am grateful for any contributions made to this project. Please read [this](./workdocs/tutorials/Contributing.md) to get started.
 
 ## Supporting
 
-The first and easiest way you can support it is by [Contributing](./workdocs/98-Contributing.md). Even just finding a typo in the documentation is important.
+The first and easiest way you can support it is by [Contributing](./workdocs/tutorials/Contributing.md). Even just finding a typo in the documentation is important.
 
 Financial support is always welcome and helps keep both me and the project alive and healthy.
 
@@ -23,6 +23,6 @@ So if you can, if this project in any way. either by learning something or simpl
 
 ## License
 
-This project is licensed under the Mozilla Public License 2.0 (MPL-2.0). See `./LICENSE.md` for a Fair Usage Addendum that explains when AGPL-3.0 applies (automated AI/Decaf MCP code generation and non-deterministic UI generation).
+This project is licensed under the [Mozilla Public License 2.0 (MPL-2.0)](./LICENSE.md).
 
 By developers, for developers...

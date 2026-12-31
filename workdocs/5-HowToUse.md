@@ -1,398 +1,761 @@
 ### How to Use
 
-- [Initial Setup](../../workdocs/tutorials/For%20Developers.md#_initial-setup_)
-- [Installation](../../workdocs/tutorials/For%20Developers.md#installation)
+- [Initial Setup](./workdocs/tutorials/For%20Developers.md#_initial-setup_)
+- [Installation](./workdocs/tutorials/For%20Developers.md#installation)
+
+## Entry points
+
+| Import | Contents |
+| --- | --- |
+| `@decaf-ts/ui-decorators` | Model/UI decorators, `RenderingEngine`, visibility helpers, rendering-target interfaces, `DecafComponent`, dashboard `@dashcomponent` |
+| `@decaf-ts/ui-decorators/user-requests` | Framework-agnostic User Request Resolution Engine (`@userRequest`, `UserRequestHandler`, `RenderingFacade`, `CancelledError`) |
+| `@decaf-ts/ui-decorators/plugin` | DOM-free plugin API (`definePlugin`, `defineBundle`, `@panel`, `@page`, `@flow`, `@theme`, `@locale`, `@generator`, `parsePluginManifest`) |
+
+Graph decorators and graph metadata no longer live here; import them from
+`@decaf-ts/as-graph/shared`. `@decaf-ts/ui-decorators` keeps the UI-model
+decorators (`@uimodel`, `@uielement`, `@hidden`) that node classes still use.
+
+## Runtime statics and introspection
+
+Importing `@decaf-ts/ui-decorators` restores the static import-time contract:
+it loads `./overrides` and the model/UI override modules, which attach
+`Model.prototype.render`, restore the `Model` UI static readers, apply the
+validator translation override on `BaseValidator.prototype`, and register the
+UI `ModelBuilder` helpers in the shared `Metadata`
+`DecoratorCategories.MODEL_BUILDER` category. It also registers the package
+version with `Metadata.registerLibrary`. No separate setup step is required;
+`package.json#sideEffects` lists the root and static override entries.
+
+```typescript
+import { Model } from "@decaf-ts/decorator-validation";
+import "@decaf-ts/ui-decorators";
+
+const definition = user.render({ operation: "create" });
+const uiProps = Model.uiPropertiesOf(User);
+const renderedBy = Model.renderedBy(User);
+```
+
+UI model/element/field decorator factories rely on the same import-time
+overrides. A registered `RenderingEngine` is still required for
+`Model.prototype.render(...)` to render a definition.
 
 ## Basic Usage
 
 ### Creating a UI Model
 
-The most basic usage involves decorating a model class with `@uimodel` to make it renderable:
+Decorate a `@model()` class with `@uimodel()` to make it renderable, and
+decorate fields with `@uielement()` (or `@uiprop()`/`@uichild()`) to describe
+how they render. Validation decorators from `@decaf-ts/decorator-validation`
+are folded into the rendered field definitions automatically.
 
 ```typescript
-import { Model, attribute } from '@decaf-ts/decorator-validation';
-import { uimodel, uielement } from '@decaf-ts/ui-decorators';
+import {
+  Model,
+  ModelArg,
+  model,
+  required,
+  minlength,
+  maxlength,
+  email,
+} from "@decaf-ts/decorator-validation";
+import { uimodel, uielement } from "@decaf-ts/ui-decorators";
 
-@uimodel()
-class UserProfile extends Model {
-  @attribute()
-  @uielement('input', { type: 'text', placeholder: 'Enter your name' })
-  name: string;
+@model()
+@uimodel("ngx-decaf-crud-form")
+export class UserProfile extends Model {
+  @required()
+  @minlength(3)
+  @maxlength(50)
+  @uielement("ngx-decaf-crud-field", {
+    type: "text",
+    label: "user.name.label",
+    placeholder: "user.name.placeholder",
+  })
+  name!: string;
 
-  @attribute()
-  @uielement('input', { type: 'email', placeholder: 'Enter your email' })
-  email: string;
+  @required()
+  @email()
+  @uielement("ngx-decaf-crud-field", {
+    type: "email",
+    label: "user.email.label",
+    placeholder: "user.email.placeholder",
+  })
+  email!: string;
+
+  constructor(arg?: ModelArg<UserProfile>) {
+    super(arg);
+  }
 }
 
-// Create an instance
 const user = new UserProfile();
-user.name = 'John Doe';
-user.email = 'john@example.com';
+user.name = "John Doe";
+user.email = "john@example.com";
+```
 
-// Render the model (the actual rendering depends on the registered rendering engine)
-const renderedUI = user.render();
+`@uimodel(tag?, props?)` and `@uielement(tag, props?, serialize?)` accept any
+tag understood by the rendering engine. The tags above are the registered
+for-angular component selectors; a framework-neutral or custom engine may use
+different tags. Prefer an explicit tag: omitting it falls back to the class
+name.
+
+### Rendering a model
+
+`Model.prototype.render(...)` is attached when `@decaf-ts/ui-decorators` is
+imported and delegates to the active `RenderingEngine`. A rendering engine
+**must be registered first** (for example by importing
+`@decaf-ts/for-angular` or by constructing your own engine subclass). Without
+one, `render()` throws.
+
+```typescript
+import { RenderingEngine } from "@decaf-ts/ui-decorators";
+// Importing a framework integration (e.g. @decaf-ts/for-angular) registers
+// the "angular" engine flavour.
+const definition = RenderingEngine.get("angular").render(user, {
+  operation: "create",
+});
+
+// Or route through the model itself:
+const viaModel = user.render({ operation: "create" });
 ```
 
 ### Customizing UI Model Rendering
 
-You can customize how a model is rendered by providing a tag and properties to the `@uimodel` decorator:
+Pass a root tag and container props to `@uimodel`:
 
 ```typescript
-import { Model, attribute } from '@decaf-ts/decorator-validation';
-import { uimodel, uielement } from '@decaf-ts/ui-decorators';
+import { Model, ModelArg, model } from "@decaf-ts/decorator-validation";
+import { uimodel, uielement } from "@decaf-ts/ui-decorators";
 
-@uimodel('div', { class: 'user-card', style: 'border: 1px solid #ccc; padding: 16px;' })
-class UserCard extends Model {
-  @attribute()
-  @uielement('h2', { class: 'user-name' })
-  name: string;
+@model()
+@uimodel("ngx-decaf-crud-form", { class: "user-card", role: "region" })
+export class UserCard extends Model {
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "user.name.label" })
+  name!: string;
 
-  @attribute()
-  @uielement('p', { class: 'user-bio' })
-  bio: string;
+  @uielement("ngx-decaf-crud-field", { type: "textarea", label: "user.bio.label" })
+  bio!: string;
+
+  constructor(arg?: ModelArg<UserCard>) {
+    super(arg);
+  }
 }
 ```
 
 ### Specifying a Rendering Engine
 
-You can specify which rendering engine to use for a particular model:
+`@renderedBy(engine)` pins a model to a specific engine flavour. The flavour
+must match the `super(flavour)` argument of a registered engine.
 
 ```typescript
-import { Model, attribute } from '@decaf-ts/decorator-validation';
-import { uimodel, renderedBy, uielement } from '@decaf-ts/ui-decorators';
+import { Model, ModelArg, model } from "@decaf-ts/decorator-validation";
+import { uimodel, renderedBy, uielement } from "@decaf-ts/ui-decorators";
 
-@uimodel()
-@renderedBy('react')
-class ReactComponent extends Model {
-  @attribute()
-  @uielement('input', { type: 'text' })
-  title: string;
+@model()
+@uimodel("ngx-decaf-crud-form")
+@renderedBy("angular")
+export class ReactComponent extends Model {
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "title.label" })
+  title!: string;
+
+  constructor(arg?: ModelArg<ReactComponent>) {
+    super(arg);
+  }
 }
 ```
 
 ### Mapping Properties to UI Elements
 
-The `@uielement` decorator maps a model property to a specific UI element:
+`@uielement(tag, props?, serialize?)` maps a property to a UI element. The
+decorator adds `name: propertyKey` automatically. It also accepts props as its
+first argument as a compatibility convenience, but always prefer an explicit
+tag.
 
 ```typescript
-import { Model, attribute, required, minLength, maxLength } from '@decaf-ts/decorator-validation';
-import { uimodel, uielement } from '@decaf-ts/ui-decorators';
+import {
+  Model,
+  ModelArg,
+  model,
+  required,
+  minlength,
+  pattern,
+} from "@decaf-ts/decorator-validation";
+import { uimodel, uielement } from "@decaf-ts/ui-decorators";
 
-@uimodel('form')
-class LoginForm extends Model {
-  @attribute()
+@model()
+@uimodel("ngx-decaf-crud-form")
+export class LoginForm extends Model {
   @required()
-  @minLength(3)
-  @maxLength(50)
-  @uielement('input', { 
-    type: 'text', 
-    placeholder: 'Username', 
-    class: 'form-control' 
+  @minlength(3)
+  @uielement("ngx-decaf-crud-field", {
+    type: "text",
+    placeholder: "login.username.placeholder",
+    label: "login.username.label",
   })
-  username: string;
+  username!: string;
 
-  @attribute()
   @required()
-  @minLength(8)
-  @uielement('input', { 
-    type: 'password', 
-    placeholder: 'Password', 
-    class: 'form-control' 
+  @minlength(8)
+  @pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).*$/)
+  @uielement("ngx-decaf-crud-field", {
+    type: "password",
+    placeholder: "login.password.placeholder",
+    label: "login.password.label",
   })
-  password: string;
+  password!: string;
 
-  @attribute()
-  @uielement('button', { 
-    type: 'submit', 
-    class: 'btn btn-primary' 
-  })
-  submitButton: string = 'Login';
+  constructor(arg?: ModelArg<LoginForm>) {
+    super(arg);
+  }
 }
 ```
 
 ### Mapping Properties to Component Properties
 
-The `@uiprop` decorator maps a model property to a UI component property:
+`@uiprop(propName?, stringify?)` records per-property metadata for the parent
+rendering definition. The engine stores each entry in the field definition's
+`item` map (keyed by the model property; the entry carries `prop`, `stringify`
+and any child-tag metadata) rather than merging the property into the root
+`props` object. Renderers that consume `item` (for example list item mappers)
+use `item[key].prop` as the target prop name; the core engines in this package
+store the `stringify` flag but do not apply `JSON.stringify` themselves, so a
+consumer that needs JSON must serialize or honor the flag explicitly.
 
 ```typescript
-import { Model, attribute } from '@decaf-ts/decorator-validation';
-import { uimodel, uiprop } from '@decaf-ts/ui-decorators';
+import { Model, ModelArg, model } from "@decaf-ts/decorator-validation";
+import { uimodel, uiprop } from "@decaf-ts/ui-decorators";
 
-@uimodel('user-profile-component')
-class UserProfile extends Model {
-  @attribute()
-  @uiprop() // Will be passed as 'fullName' to the component
-  fullName: string;
+@model()
+@uimodel("user-profile-component")
+export class UserProfileProps extends Model {
+  @uiprop() // recorded as item.fullName (prop: 'fullName')
+  fullName!: string;
 
-  @attribute()
-  @uiprop('userEmail') // Will be passed as 'userEmail' to the component
-  email: string;
+  @uiprop("userEmail") // recorded as item.email (prop: 'userEmail')
+  email!: string;
 
-  @attribute()
-  @uiprop('userData', true) // Will be passed as stringified JSON
-  userData: Record<string, any>;
+  @uiprop("userData", true) // recorded as item.userData (prop, stringify: true)
+  userData!: Record<string, any>;
+
+  constructor(arg?: ModelArg<UserProfileProps>) {
+    super(arg);
+  }
 }
 ```
 
 ### Controlling Property Visibility
 
-You can control when properties are visible using the `@hideOn` and `@hidden` decorators:
+Visibility is authored with decorators or an authored `props.hidden` value and
+resolved by the rendering engine once per render pass:
+
+- `@hideOn(...operations)` hides for specific CRUD operations.
+- `@hidden()` hides in all CRUD operations.
+- `@hideFor(...namespaces)` hides for the listed namespaces.
+- `@showFor(...namespaces)` / `@renderIf(...namespaces)` render only for the
+  listed namespaces (when the gate fails, the field is omitted).
+- `@visibleIf(predicate, { id?, kind? })` registers a custom show/hide gate
+  evaluated with the render context (`operation`, `namespace`/`namespaces`,
+  `globalProps`, `evaluateFlag`).
 
 ```typescript
-import { Model } from '@decaf-ts/decorator-validation';
-import { uimodel, uielement, hideOn, hidden, hideFor, showFor, renderIf } from '@decaf-ts/ui-decorators';
-import { OperationKeys } from '@decaf-ts/db-decorators';
+import { Model, ModelArg, model } from "@decaf-ts/decorator-validation";
+import {
+  uimodel,
+  uielement,
+  hideOn,
+  hidden,
+  hideFor,
+  showFor,
+  renderIf,
+  visibleIf,
+} from "@decaf-ts/ui-decorators";
+import { OperationKeys } from "@decaf-ts/db-decorators";
 
-@uimodel()
-class User extends Model {
-  @uielement('input', { type: 'text' })
-  username: string;
+@model()
+@uimodel("ngx-decaf-crud-form")
+export class User extends Model {
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "user.username.label" })
+  username!: string;
 
-  @uielement('input', { type: 'password' })
-  @hideOn(OperationKeys.READ) // Hide during READ operations
-  password: string;
+  @uielement("ngx-decaf-crud-field", { type: "password", label: "user.password.label" })
+  @hideOn(OperationKeys.READ) // hidden during READ operations
+  password!: string;
 
-  @uielement('input', { type: 'text' })
-  @hidden() // Completely hidden in all operations
-  internalId: string;
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "user.internalId.label" })
+  @hidden() // hidden in every operation
+  internalId!: string;
 
-  @uielement('input', { type: 'text' })
-  @hideFor('tenant:beta') // Hide for a specific namespace
-  betaOnlyNotes: string;
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "user.betaNotes.label" })
+  @hideFor("tenant:beta") // hidden for this namespace
+  betaOnlyNotes!: string;
 
-  @uielement('input', { type: 'text' })
-  @showFor('tenant:alpha') // Only show for a specific namespace
-  alphaOnlyNotes: string;
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "user.alphaNotes.label" })
+  @showFor("tenant:alpha") // only shown for this namespace
+  alphaOnlyNotes!: string;
 
-  @uielement('input', { type: 'text' })
-  @renderIf('tenant:alpha') // Alias for showFor
-  alphaOnlyNotesCopy: string;
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "user.alphaCopy.label" })
+  @renderIf("tenant:alpha") // alias of showFor
+  alphaOnlyNotesCopy!: string;
+
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "user.feature.label" })
+  @visibleIf(({ globalProps }) => Boolean(globalProps?.showFeature), {
+    id: "feature-toggle",
+    kind: "show",
+  })
+  featureField!: string;
+
+  constructor(arg?: ModelArg<User>) {
+    super(arg);
+  }
 }
 ```
 
-When rendering, pass the active namespace as `globalProps.namespace` or `globalProps.namespaces`. The rendering engine filters fields that use `hideFor`, `showFor`, or `renderIf` against those namespaces.
+Pass the active namespace through `globalProps.namespace` or
+`globalProps.namespaces` (and the CRUD operation through
+`globalProps.operation`) when rendering.
+
+The decorators only author visibility metadata. The rendering engine resolves
+it once per render pass and publishes the result at `props.visibility.hidden`.
+When you render a field definition -- for example inside a custom rendering
+engine subclass -- read that key. `toFieldDefinition` is `protected`, so call it
+from a subclass method (or use `RenderingEngine.render(model, ...args)` to get
+your engine's full render output):
+
+```typescript
+class InspectableEngine extends MyEngine {
+  inspect(model: MyModel, globalProps: Record<string, unknown> = {}) {
+    const fieldDef = this.toFieldDefinition(model, globalProps);
+    return fieldDef.props.visibility.hidden; // authoritative boolean
+  }
+}
+```
+
+The engine output contract is:
+
+- `props.hidden` is an authored input only (`boolean | CrudOperationKeys[] | string | (ctx) => boolean`). The engine resolves it once into `visibility.hidden` and strips it from engine output; a consumer never sees it.
+- `hideSatisfied` is gone. There is no mirror on `props` or on `FieldDefinition`.
+- `fieldDef.renderSatisfied === false` is a different outcome: the definition was omitted. `visibility.hidden === true` keeps the definition in the tree.
+- `includeHidden: true` (on a field or parent subtree) opts a hidden field back into form participation; the field stays visually hidden.
+
+The contract is recursive. Engines return `ResolvedFieldDefinition`, whose
+`children` are themselves `ResolvedFieldDefinition`s, so the same rule applies
+at every depth:
+
+```typescript
+class VisibilityProbe extends MyEngine {
+  probe(model: MyModel, globalProps: Record<string, unknown> = {}) {
+    const fieldDef = this.toFieldDefinition(model, globalProps);
+    const rootHidden: boolean = fieldDef.props.visibility.hidden;
+    const childHidden = (fieldDef.children ?? []).map(
+      (child) => child.props.visibility.hidden, // boolean at any depth
+    );
+    return { rootHidden, childHidden };
+  }
+}
+```
+
+`FieldDefinition` remains the loose authored shape; only
+`ResolvedFieldDefinition` guarantees `props.visibility.hidden`.
+
+There is no contract version and no shared fixture: `ui-decorators` owns the
+visibility interface (the decorators, `resolveAuthoredHidden`,
+`resolveVisibilityProps` and `ResolvedFieldDefinition`) and every rendering
+engine implements it against those types.
 
 ### Rendering Lists of Models
 
-You can render lists of models using the `@uilistmodel` and `@uilistprop` decorators:
+Use `@uilistmodel()` on the item class, `@uilistprop()` on the collection
+property, and `@list(ItemClass)` from `@decaf-ts/decorator-validation` to
+declare the collection type.
 
 ```typescript
-import { Model, list } from '@decaf-ts/decorator-validation';
-import { uimodel, uilistmodel, uilistprop, uielement } from '@decaf-ts/ui-decorators';
+import { Model, ModelArg, model, list } from "@decaf-ts/decorator-validation";
+import {
+  uimodel,
+  uilistmodel,
+  uilistprop,
+  uielement,
+} from "@decaf-ts/ui-decorators";
 
-// Define a list item model
-@uimodel()
-@uilistmodel('li', { class: 'todo-item' })
-class TodoItem extends Model {
-  @uielement('span', { class: 'todo-text' })
-  text: string;
+@model()
+@uimodel("ngx-decaf-crud-form")
+@uilistmodel("ngx-decaf-list-item", { class: "todo-item" })
+export class TodoItem extends Model {
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "todo.text.label" })
+  text!: string;
 
-  @uielement('input', { type: 'checkbox' })
-  completed: boolean;
+  @uielement("ngx-decaf-crud-field", { type: "checkbox", label: "todo.completed.label" })
+  completed!: boolean;
+
+  constructor(arg?: ModelArg<TodoItem>) {
+    super(arg);
+  }
 }
 
-// Define a list container model
-@uimodel('div', { class: 'todo-app' })
-class TodoList extends Model {
-  @uielement('h1')
-  title: string = 'My Todo List';
+@model()
+@uimodel("ngx-decaf-crud-form", { class: "todo-app" })
+export class TodoList extends Model {
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "todo.title.label" })
+  title: string = "My Todo List";
 
   @list(TodoItem)
-  @uilistprop('items', { class: 'todo-items-container' })
-  items: TodoItem[];
+  @uilistprop("items", { class: "todo-items-container" })
+  items!: TodoItem[];
+
+  constructor(arg?: ModelArg<TodoList>) {
+    super(arg);
+  }
 }
 
-// Usage
 const todoList = new TodoList();
-todoList.items = [
-  new TodoItem({ text: 'Learn TypeScript', completed: true }),
-  new TodoItem({ text: 'Build a UI with decorators', completed: false })
-];
-
-const renderedList = todoList.render();
+const first = new TodoItem();
+first.text = "Learn TypeScript";
+first.completed = true;
+const second = new TodoItem();
+second.text = "Build a UI with decorators";
+second.completed = false;
+todoList.items = [first, second];
 ```
+
+### Layouts, stepped forms, ordering, and table columns
+
+```typescript
+import { Model, ModelArg, model, required } from "@decaf-ts/decorator-validation";
+import {
+  uisteppedmodel,
+  uielement,
+  uipageprop,
+  uilayout,
+  uilayoutprop,
+  uiorder,
+  uitablecol,
+} from "@decaf-ts/ui-decorators";
+
+// Stepped form: @uisteppedmodel applies @uimodel with page metadata.
+@model()
+@uisteppedmodel("ngx-decaf-crud-form", 2, true)
+export class RegistrationWizard extends Model {
+  @required()
+  @uipageprop(1)
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "wizard.firstName.label" })
+  firstName!: string;
+
+  @required()
+  @uipageprop(2)
+  @uielement("ngx-decaf-crud-field", { type: "email", label: "wizard.email.label" })
+  email!: string;
+
+  constructor(arg?: ModelArg<RegistrationWizard>) {
+    super(arg);
+  }
+}
+
+// Grid layout: cells come from @uilayoutprop(col, row).
+@model()
+@uilayout("ngx-decaf-layout", 2, 2, { class: "profile-grid" })
+export class ProfileLayout extends Model {
+  @uilayoutprop(1, 1)
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "profile.firstName.label" })
+  firstName!: string;
+
+  @uilayoutprop(2, 1)
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "profile.lastName.label" })
+  lastName!: string;
+
+  @uiorder(2)
+  @uielement("ngx-decaf-crud-field", { type: "email", label: "profile.email.label" })
+  email!: string;
+
+  constructor(arg?: ModelArg<ProfileLayout>) {
+    super(arg);
+  }
+}
+
+// Table columns: @uitablecol(sequence?, valueParserFn?).
+@model()
+@uimodel("ngx-decaf-crud-form")
+export class Invoice extends Model {
+  @uitablecol(1)
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "invoice.number.label" })
+  number!: string;
+
+  @uitablecol(2, (value) => `$${Number(value ?? 0).toFixed(2)}`)
+  @uielement("ngx-decaf-crud-field", { type: "number", label: "invoice.total.label" })
+  total!: number;
+
+  constructor(arg?: ModelArg<Invoice>) {
+    super(arg);
+  }
+}
+```
+
+`@uiorder(order?)` sorts fields; use a number or `UIKeys.FIRST` /
+`UIKeys.LAST`. `@uihandlers(props?)` attaches class-level event handlers, while
+`@uion(event, handler)` / `@uion(events)` (and the `@uionclick` /
+`@uionrender` wrappers) attach per-property lifecycle handlers. `@uichild(clazz,
+tag, props?, isArray?, serialize?)` renders a nested model with an optional tag
+override.
 
 ## Creating a Custom Rendering Engine
 
-To implement a custom rendering engine for a specific UI framework, you need to extend the `RenderingEngine` abstract class:
+Extend `RenderingEngine`. The base constructor registers the engine by flavour
+and requires every abstract member to be implemented.
 
 ```typescript
-import { Model } from '@decaf-ts/decorator-validation';
-import { RenderingEngine, FieldDefinition } from '@decaf-ts/ui-decorators';
+import { InternalError } from "@decaf-ts/db-decorators";
+import { Model } from "@decaf-ts/decorator-validation";
+import {
+  DecafComponent,
+  DecafSpinnerOptions,
+  DecafToastOptions,
+  IDecafModal,
+  IDecafRouter,
+  IDecafSpinner,
+  IDecafToast,
+  RenderingEngine,
+  ResolvedFieldDefinition,
+} from "@decaf-ts/ui-decorators";
 
-// Define the output type for your rendering engine
-type ReactElement = any; // Replace with actual React element type
+type ReactElement = { type: string; props: Record<string, any> };
 
-// Create a custom rendering engine for React
-class ReactRenderingEngine extends RenderingEngine<ReactElement> {
+class ReactRenderingEngine extends RenderingEngine<ReactElement, ReactElement> {
   constructor() {
-    super('react'); // Specify the engine flavor
+    super("react"); // registers this flavour; must be unique
   }
 
-  // Initialize the engine (required abstract method)
-  async initialize(...args: any[]): Promise<void> {
-    // Import React or perform any other initialization
+  async initialize(): Promise<void> {
     this.initialized = true;
   }
 
-  // Implement the render method (required abstract method)
   render<M extends Model>(
     model: M,
     globalProps: Record<string, unknown> = {},
-    ...args: any[]
+    ..._args: any[]
   ): ReactElement {
-    // Convert the model to a field definition
     const fieldDef = this.toFieldDefinition(model, globalProps);
-
-    // Convert the field definition to a React element
     return this.createReactElement(fieldDef);
   }
 
-  // Helper method to create React elements
-  private createReactElement(fieldDef: FieldDefinition<ReactElement>): ReactElement {
-    // Implementation would use React.createElement or JSX
-    // This is just a placeholder
+  private createReactElement(
+    fieldDef: ResolvedFieldDefinition<ReactElement>
+  ): ReactElement {
+    // Read the resolved visibility decision, never `props.hidden`.
+    const hidden = fieldDef.props.visibility.hidden;
     return {
       type: fieldDef.tag,
       props: {
         ...fieldDef.props,
-        children: fieldDef.children?.map(child => this.createReactElement(child))
-      }
+        "aria-hidden": hidden,
+        children: (fieldDef.children ?? []).map((child) =>
+          this.createReactElement(child as ResolvedFieldDefinition<ReactElement>)
+        ),
+      },
+    };
+  }
+
+  async getModal<C extends DecafComponent<Model>>(
+    _component: Partial<C>,
+    ..._args: any[]
+  ): Promise<IDecafModal> {
+    throw new InternalError("ReactRenderingEngine.getModal is not implemented");
+  }
+
+  async getToast(_options: DecafToastOptions): Promise<IDecafToast> {
+    throw new InternalError("ReactRenderingEngine.getToast is not implemented");
+  }
+
+  async getSpinner(_options: DecafSpinnerOptions): Promise<IDecafSpinner> {
+    throw new InternalError("ReactRenderingEngine.getSpinner is not implemented");
+  }
+
+  router(): IDecafRouter {
+    throw new InternalError("ReactRenderingEngine.router is not implemented");
+  }
+}
+
+// Constructing the engine registers it as the current engine for its flavour.
+const engine = new ReactRenderingEngine();
+
+@model()
+@uimodel("div")
+@renderedBy("react")
+class ReactModel extends Model {}
+```
+
+`RenderingEngine.get(flavour?)` returns a registered engine (the current one
+when no flavour is given). Registered engines self-register in their constructor
+and `register()` stores the instance, so `get()` normally returns an already
+constructed instance; its private `getOrBoot()` only constructs and calls
+`initialize()` (without awaiting it) when the cache/current entry is a
+constructor rather than an instance. `RenderingEngine.render(model, ...args)`
+routes to the engine named by `@renderedBy`, falling back to the current engine.
+
+## Integration with Validation
+
+UI decorators read validation metadata from `@decaf-ts/decorator-validation`
+and emit corresponding field properties (`required`, `minlength`, `maxlength`,
+`pattern`, `min`, `max`, `type`, date `format`, etc.).
+
+```typescript
+import {
+  Model,
+  ModelArg,
+  model,
+  required,
+  email,
+  minlength,
+  pattern,
+} from "@decaf-ts/decorator-validation";
+import { uimodel, uielement } from "@decaf-ts/ui-decorators";
+
+@model()
+@uimodel("ngx-decaf-crud-form", { class: "registration-form" })
+export class RegistrationForm extends Model {
+  @required()
+  @minlength(3)
+  @uielement("ngx-decaf-crud-field", { type: "text", label: "registration.username.label" })
+  username!: string;
+
+  @required()
+  @email()
+  @uielement("ngx-decaf-crud-field", { type: "email", label: "registration.email.label" })
+  email!: string;
+
+  @required()
+  @minlength(8)
+  @pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).*$/)
+  @uielement("ngx-decaf-crud-field", { type: "password", label: "registration.password.label" })
+  password!: string;
+
+  constructor(arg?: ModelArg<RegistrationForm>) {
+    super(arg);
+  }
+}
+
+const registration = new RegistrationForm();
+registration.username = "john";
+const errors = registration.hasErrors();
+if (errors) {
+  console.error("Validation errors:", errors);
+}
+```
+
+## User Request Resolution Engine
+
+`@decaf-ts/ui-decorators/user-requests` is framework-agnostic (no Angular or
+DOM imports). Register a handler class with `@userRequest(reference)` and
+dispatch it through the static `UserRequestHandler` methods.
+
+```typescript
+import { ContextualArgs } from "@decaf-ts/core";
+import {
+  UserRequestHandler,
+  userRequest,
+} from "@decaf-ts/ui-decorators/user-requests";
+import type { UserRequest } from "@decaf-ts/ui-decorators/user-requests";
+
+export interface UserData {
+  name: string;
+  email: string;
+}
+
+@userRequest("user-data")
+export class UserDataUserRequestHandler extends UserRequestHandler<UserData> {
+  async handle(
+    request: UserRequest<UserData>,
+    ...args: ContextualArgs<any>
+  ): Promise<UserData> {
+    const { log, ctxArgs } = await this.logCtx(
+      [request, ...args],
+      this.handle,
+      true
+    );
+    log.info(`Resolving user-data request ${request.id}`);
+    const submitted = await this.getInput(request, ...ctxArgs);
+    return {
+      name: submitted.name.trim(),
+      email: submitted.email.toLowerCase(),
     };
   }
 }
 
-// Register the custom rendering engine
-new ReactRenderingEngine();
-
-// Now models can specify to use this engine
-@uimodel()
-@renderedBy('react')
-class ReactComponent extends Model {
-  // ...
-}
+// The handler module must have been imported so @userRequest ran.
+const result = await UserRequestHandler.handle(
+  { id: "user-data-1", type: "user-data", payload: { name: " John ", email: "J@EXAMPLE.COM" } },
+  renderingEngine // any RenderingEngine exposing getModal/getToast/getSpinner/router
+);
 ```
 
-## Integration with Validation
+`UserRequestHandler.handle(request, renderingEngine)` resolves the handler by
+`request.type || request.id`, instantiates it with the rendering-engine facade,
+and calls `handle`. `getHandler(reference)` and `getMetadata(target)` expose
+the registered constructor and metadata. Handlers drive the facade through
+`getModal`, `getToast`, `getSpinner`, and `router`; users cancel by rejecting
+with `CancelledError`.
 
-The UI decorators library automatically integrates with the validation system from `@decaf-ts/decorator-validation`:
+## FAQ and Known Issues
 
-```typescript
-import { Model, required, email, minLength, pattern } from '@decaf-ts/decorator-validation';
-import { uimodel, uielement } from '@decaf-ts/ui-decorators';
+**Why does `model.render()` throw?**
+Either no rendering engine is registered, or `@decaf-ts/ui-decorators` has not
+been imported (so `Model.prototype.render` is absent). Import
+`@decaf-ts/ui-decorators` and a rendering integration (for example
+`@decaf-ts/for-angular`) or construct a `RenderingEngine` subclass so its
+flavour is registered; calling `user.render(...)` then renders through that
+engine.
 
-@uimodel('form', { class: 'registration-form' })
-class RegistrationForm extends Model {
-  @required()
-  @minLength(3)
-  @uielement('input', { type: 'text', placeholder: 'Username' })
-  username: string;
+**Why is `props.hidden` missing from the rendered definition?**
+`props.hidden` is an authored input only: the engine resolves it once and
+strips it. Read `props.visibility.hidden` instead. `hideSatisfied` was removed
+and is not part of the contract.
 
-  @required()
-  @email()
-  @uielement('input', { type: 'email', placeholder: 'Email' })
-  email: string;
+**Why did `@showFor`/`@renderIf` or a class-level gate not omit the root definition?**
+Unsatisfied render gates set `renderSatisfied: false` and omit the field/subtree
+from `children`; for a failed class-level gate the engine returns a root stub
+with `renderSatisfied: false` (so the root still exists for inspection) rather
+than deleting it. `@hideOn`/`@hideFor`/`@hidden` instead keep the definition in
+the tree with `visibility.hidden === true`.
 
-  @required()
-  @minLength(8)
-  @pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).*$/) // Requires lowercase, uppercase, and digit
-  @uielement('input', { type: 'password', placeholder: 'Password' })
-  password: string;
+**Why are my model constructor arguments ignored?**
+By default `Model` copies constructor arguments into matching properties. If
+they seem ignored, check that your subclass calls `super(args)` and does not
+override property assignment after it. A custom builder installed with
+`Model.setBuilder(...)` takes over construction; `ModelRegistryManager`'s
+`getBuilder()` falls back to `Model.fromModel` when no builder was set.
 
-  // Validation will be automatically applied to the rendered UI elements
-}
-```
+**Why does `@uielement("input", ...)` not render in for-angular?**
+for-angular expects a registered component selector such as
+`ngx-decaf-crud-field`; HTML primitive tags are not registered dynamic
+components. Use a registered `ngx-decaf-*` selector (or your own `@Dynamic()`
+component).
 
-## Complete Example
+**Why does `new MyEngine()` fail with "Rendering engine under ... already exists"?**
+`RenderingEngine` registers each flavour in a static cache. Use a unique
+`super(flavour)` string per engine and construct it once, or catch the
+duplicate-registration error at boot.
 
-Here's a complete example showing how to use the UI decorators library to create a user registration form:
+**Why is my `@userRequest` handler reported as missing?**
+Registration happens when the decorator runs. Import the handler module before
+dispatching through `UserRequestHandler.handle(...)`, or use
+`UserRequestHandler.getHandler(reference)` to verify it is registered.
 
-```typescript
-import { Model, attribute, required, email, minLength, maxLength, pattern } from '@decaf-ts/decorator-validation';
-import { uimodel, uielement, renderedBy } from '@decaf-ts/ui-decorators';
+**Which import should I use for visibility helpers?**
+`resolveAuthoredHidden`, `resolveVisibilityProps`, `evaluateVisibility`, and
+related helpers are exported from the package root
+(`@decaf-ts/ui-decorators`).
 
-@uimodel('form', { class: 'registration-form', id: 'user-registration' })
-@renderedBy('html5') // Use the HTML5 rendering engine
-class UserRegistration extends Model {
-  @required()
-  @minLength(2)
-  @maxLength(50)
-  @uielement('input', { 
-    type: 'text', 
-    placeholder: 'First Name',
-    class: 'form-control'
-  })
-  firstName: string;
+**How do I inspect authored hidden visibility statically?**
+Use the `Model` statics `Model.uiHiddenOn(model, prop)` /
+`Model.uiIsHiddenOn(model, prop)` to get the hidden CRUD operations
+(`CrudOperationKeys[] | false`), or pass a third operation argument for a
+single-operation boolean. Importing `@decaf-ts/ui-decorators` attaches them at
+import time.
 
-  @required()
-  @minLength(2)
-  @maxLength(50)
-  @uielement('input', { 
-    type: 'text', 
-    placeholder: 'Last Name',
-    class: 'form-control'
-  })
-  lastName: string;
-
-  @required()
-  @email()
-  @uielement('input', { 
-    type: 'email', 
-    placeholder: 'Email Address',
-    class: 'form-control'
-  })
-  email: string;
-
-  @required()
-  @minLength(8)
-  @pattern(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/)
-  @uielement('input', { 
-    type: 'password', 
-    placeholder: 'Password (min 8 chars, include uppercase, lowercase, number, and special char)',
-    class: 'form-control'
-  })
-  password: string;
-
-  @required()
-  @uielement('select', { class: 'form-control' })
-  country: string;
-
-  @attribute()
-  @uielement('textarea', { 
-    placeholder: 'Tell us about yourself',
-    class: 'form-control',
-    rows: 4
-  })
-  bio: string;
-
-  @uielement('input', { 
-    type: 'checkbox',
-    class: 'form-check-input'
-  })
-  acceptTerms: boolean = false;
-
-  @uielement('button', { 
-    type: 'submit',
-    class: 'btn btn-primary'
-  })
-  submitButton: string = 'Register';
-}
-
-// Create an instance
-const registration = new UserRegistration();
-
-// Render the form
-const form = registration.render();
-
-// Check for validation errors
-const errors = registration.hasErrors();
-if (errors) {
-  console.error('Validation errors:', errors);
-}
-```
-
-This example demonstrates how to create a complete registration form with various input types and validation rules, all defined declaratively using decorators.
-
+**Why are validation messages not translated?**
+Import `@decaf-ts/ui-decorators` and set `BaseValidator.translateService` (or
+`UIValidator.translateService`) to an object exposing `translate(...)`.
+Importing the package patches `BaseValidator.prototype.getMessage` so validators
+with a translation service delegate message formatting to it, while validators
+without one fall back to the original decorator-validation message. Reset the
+static to `undefined` after tests.
 
 ## Coding Principles
 
@@ -412,4 +775,4 @@ This example demonstrates how to create a complete registration form with variou
   - etc;
 
 ## Release Documentation Hooks
-Stay aligned with the automated release pipeline by reviewing [Release Notes](./workdocs/reports/RELEASE_NOTES.md) and [Dependencies](./workdocs/reports/DEPENDENCIES.md) after trying these recipes (updated on 2025-11-26).
+Stay aligned with the automated release pipeline by reviewing [Dependencies](./workdocs/reports/DEPENDENCIES.md) after trying these recipes.

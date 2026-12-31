@@ -107,6 +107,7 @@ export const UIKeys = {
   HIDE_FOR: "hide-for",
   SHOW_FOR: "show-for",
   RENDER_IF: "render-if",
+  VISIBILITY_GATES: "ui.visibility-gates",
   FORMAT: "format",
   ORDER: "order",
   PAGE: "page",

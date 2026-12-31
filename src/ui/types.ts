@@ -39,6 +39,54 @@ export interface FieldDefinition<T = void> {
   item?: UIListItemElementMetadata;
   col?: number | string[];
   row?: number | string[];
+  renderSatisfied?: boolean;
+}
+
+/**
+ * @description A field definition returned by the visibility engine.
+ * @summary The engine guarantees that every definition the engine returns
+ * carries a fully resolved, boolean `props.visibility.hidden`; authored
+ * `props.hidden` is consumed by the engine and never emitted. Consumers must
+ * read `props.visibility.hidden` and nothing else.
+ *
+ * @interface ResolvedFieldDefinition
+ * @extends FieldDefinition
+ * @template T Additional properties type (defaults to void)
+ * @memberOf module:ui-decorators
+ *
+ * @property {T} props - The field properties, always carrying a resolved
+ * {@link UIVisibilityProps} at `props.visibility`.
+ * @property {ResolvedFieldDefinition[]} [children] - Child definitions; the
+ * contract is recursive, so every child carries the same resolved
+ * `props.visibility.hidden` boolean as the root.
+ */
+export interface ResolvedFieldDefinition<T = void> extends FieldDefinition<T> {
+  props: T & FieldProperties & { visibility: UIVisibilityProps };
+  children?: ResolvedFieldDefinition<T>[];
+}
+
+/**
+ * @description Resolved UI visibility for a single render pass.
+ * @summary `hidden` is the
+ * only visibility decision a UI consumer may read for a rendered definition:
+ * the engine computes it once, with the full operation, namespace and
+ * feature-flag context, and never emits `props.hidden` or `hideSatisfied`.
+ *
+ * @interface UIVisibilityProps
+ * @memberOf module:ui-decorators
+ *
+ * @property {boolean} hidden - `true` when the definition must be hidden for
+ * this render; always a boolean on engine output.
+ */
+export interface UIVisibilityProps {
+  /**
+   * @description The resolved visibility decision for this render pass.
+   * @summary `true` when the definition must be hidden for the active
+   * operation / namespace / feature-flag context. Always a boolean on engine
+   * output; UI consumers must read this key and never branch on `props.hidden`.
+   * @type {boolean}
+   */
+  hidden: boolean;
 }
 
 /**
@@ -54,8 +102,8 @@ export interface FieldDefinition<T = void> {
  * @property {string} path - The full hierarchical path of the field
  * @property {string} childOf - The parent path of the immediate parent field, if nested
  * @property {string} type - The type of the field (e.g., 'text', 'number')
- * @property {string|number|Date} value - The current value of the field
- * @property {boolean} [hidden] - Whether the field is hidden
+ * @property {string|number|boolean|Date|Array} value - The current value of the field
+ * @property {boolean|Array|string|function} [hidden] - **Authored input only.** Authored visibility metadata (`true`/`false`, a `CrudOperationKeys[]`, a string, or a mapper function). The engine resolves it exactly once into {@link FieldProperties.visibility} and strips it from engine output; a consumer never reads `props.hidden`.
  * @property {boolean} [disabled] - Whether the field is disabled
  * @property {boolean} [required] - Whether the field is required
  * @property {boolean} [readonly] - Whether the field is read-only
@@ -73,13 +121,43 @@ export interface FieldDefinition<T = void> {
  * @property {string} [greaterThan] - Field must be greater than this field
  * @property {string} [greaterThanOrEqual] - Field must be greater than or equal to this field
  */
+export type FieldValue =
+  | string
+  | number
+  | boolean
+  | Date
+  | string[]
+  | number[]
+  | boolean[]
+  | Date[];
+
 export interface FieldProperties {
   name: string;
   path: string;
   childOf?: string;
   type: string;
-  value: string | number | Date | string[] | number[] | Date[];
-  hidden?: boolean | CrudOperationKeys[];
+  value: FieldValue;
+  hidden?: boolean | CrudOperationKeys[] | string | ((ctx: unknown) => boolean);
+  /**
+   * @description The single resolved visibility decision for this render pass.
+   * @summary The visibility engine computes `visibility.hidden`
+   * once, with the full operation / namespace / feature-flag context, before a
+   * definition is handed to a consumer. It is required on engine output and
+   * optional on hand-authored definitions. This is the only visibility key a
+   * UI consumer may read.
+   * @type {UIVisibilityProps}
+   */
+  visibility?: UIVisibilityProps;
+  /**
+   * @description Opts a hidden field back into form participation.
+   * @summary When `false` (the default), a field kept in the render tree with
+   * `props.visibility.hidden === true` is still rendered hidden but its
+   * renderer must not register a form control, validate it, or include it in
+   * submitted data. Setting `includeHidden` (usually through the parent/global
+   * props, from which it is inherited) includes the hidden subtree in the form.
+   * @type {boolean}
+   */
+  includeHidden?: boolean;
   disabled?: boolean;
   // Validation
   required?: boolean;
@@ -143,6 +221,32 @@ export type CrudOperationKeys =
   | OperationKeys.READ
   | OperationKeys.UPDATE
   | OperationKeys.DELETE;
+
+export interface UIVisibilityContext {
+  target: object;
+  property?: string;
+  operation?: CrudOperationKeys;
+  namespace?: string;
+  namespaces: ReadonlySet<string>;
+  globalProps?: Record<string, unknown>;
+  evaluateFlag?: (key: string, defaultValue?: boolean) => boolean;
+}
+
+export type UIVisibilityPredicate = (context: UIVisibilityContext) => boolean;
+
+export type UIVisibilityGateKind = "show" | "hide";
+
+export interface UIVisibilityResolution {
+  renderSatisfied: boolean;
+  hideSatisfied: boolean;
+  visible: boolean;
+}
+
+export interface UIVisibilityGate {
+  id: string;
+  kind: UIVisibilityGateKind;
+  predicate: UIVisibilityPredicate;
+}
 
 /**
  * @typedef UIListPropMetadata
