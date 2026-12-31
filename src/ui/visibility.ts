@@ -3,12 +3,14 @@ import { UIKeys } from "./constants";
 import {
   CrudOperationKeys,
   FieldProperties,
+  UIVisibilityCondition,
   UIVisibilityContext,
   UIVisibilityGate,
   UIVisibilityGateKind,
   UIVisibilityPredicate,
   UIVisibilityProps,
   UIVisibilityResolution,
+  UIVisibilityWhen,
 } from "./types";
 import { getUIAttributeKey } from "./utils";
 
@@ -89,6 +91,38 @@ export function hasHiddenMetadata(
     getUIAttributeKey(property.toString(), UIKeys.HIDDEN)
   );
   return Array.isArray(hidden) && hidden.length > 0;
+}
+
+/**
+ * @description Reads the dynamic value-driven visibility conditions declared on a property.
+ * @summary Collects `@showWhen` (`ui.properties.<prop>.show-when`) and `@hiddenWhen`
+ * (`ui.properties.<prop>.hidden-when`) as a {@link UIVisibilityWhen} payload. The engine
+ * only exposes the declaration; it never evaluates the condition.
+ * @param {any} target - Model constructor or instance owning the property.
+ * @param {string | symbol} property - Decorated property name.
+ * @return {UIVisibilityWhen | undefined} Declared conditions, or `undefined` when none exist.
+ * @function getVisibilityConditions
+ * @memberOf module:ui-decorators
+ */
+export function getVisibilityConditions(
+  target: any,
+  property: string | symbol
+): UIVisibilityWhen | undefined {
+  const owner = visibilityMetadataOwner(target);
+  const prop = property.toString();
+  const show = Metadata.get(
+    owner,
+    getUIAttributeKey(prop, UIKeys.SHOW_WHEN)
+  ) as UIVisibilityCondition | undefined;
+  const hidden = Metadata.get(
+    owner,
+    getUIAttributeKey(prop, UIKeys.HIDDEN_WHEN)
+  ) as UIVisibilityCondition | undefined;
+  if (!show && !hidden) return undefined;
+  return {
+    ...(show ? { show } : {}),
+    ...(hidden ? { hidden } : {}),
+  };
 }
 
 export function getDecoratorVisibilityGates(

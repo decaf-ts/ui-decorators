@@ -1,6 +1,7 @@
 import { it } from "@decaf-ts/for-testing";
 import {
   FieldDefinition,
+  HTML5InputTypes,
   RenderingEngine,
   uichild,
   uielement,
@@ -164,6 +165,24 @@ describe("Rendering Engine", () => {
         }
       }
     );
+  });
+
+  describe("translate (view to model)", () => {
+    it("maps month to date and week/time to string", () => {
+      expect(engine.translate(HTML5InputTypes.MONTH, false)).toBe("date");
+      expect(engine.translate(HTML5InputTypes.WEEK, false)).toBe("string");
+      expect(engine.translate(HTML5InputTypes.TIME, false)).toBe("string");
+    });
+
+    it("keeps date and datetime-local as date and other inputs as string", () => {
+      expect(engine.translate(HTML5InputTypes.DATE, false)).toBe("date");
+      expect(engine.translate(HTML5InputTypes.DATETIME_LOCAL, false)).toBe(
+        "date"
+      );
+      expect(engine.translate(HTML5InputTypes.TEXT, false)).toBe("string");
+      expect(engine.translate(HTML5InputTypes.NUMBER, false)).toBe("number");
+      expect(engine.translate(HTML5InputTypes.CHECKBOX, false)).toBe("boolean");
+    });
   });
 
   it("Should throw when an invalid key is provided", () => {

@@ -8,7 +8,7 @@
  */
 
 import { OperationKeys } from "@decaf-ts/db-decorators";
-import { ElementSizes, UIKeys, UIMediaBreakPoints } from "./constants";
+import { ActionRoles, ElementSizes, UIKeys, UIMediaBreakPoints } from "./constants";
 import { DecafEventHandler } from "./DecafEventHandler";
 import { DecafComponent } from "./DecafComponent";
 import { Model } from "@decaf-ts/decorator-validation";
@@ -78,6 +78,39 @@ export interface ResolvedFieldDefinition<T = void> extends FieldDefinition<T> {
  * @property {boolean} hidden - `true` when the definition must be hidden for
  * this render; always a boolean on engine output.
  */
+export interface UIVisibilityCondition<T = unknown> {
+  /**
+   * @description Controlling property on the same model.
+   * @summary When set, `equals`/`notEquals` compare this property's value and a
+   * `predicate` receives that property's value.
+   */
+  field?: string;
+  /** @description Value the controlling field must strictly equal. */
+  equals?: unknown;
+  /** @description Value the controlling field must strictly differ from. */
+  notEquals?: unknown;
+  /**
+   * @description Predicate over the value.
+   * @summary Receives the controlling field's value when `field` is set, or the
+   * model value when no `field` is declared. The engine does not evaluate it.
+   */
+  predicate?: (value: T) => boolean;
+}
+
+/**
+ * @description Dynamic visibility conditions declared by `@showWhen` / `@hiddenWhen`.
+ * @summary Exposed on engine output for a rendering engine to re-evaluate on value
+ * changes. `ui-decorators` declares and exposes the condition; it never evaluates it.
+ * @interface UIVisibilityWhen
+ * @memberOf module:ui-decorators
+ */
+export interface UIVisibilityWhen<T = unknown> {
+  /** @description Condition under which the field is shown (`@showWhen`). */
+  show?: UIVisibilityCondition<T>;
+  /** @description Condition under which the field is hidden (`@hiddenWhen`). */
+  hidden?: UIVisibilityCondition<T>;
+}
+
 export interface UIVisibilityProps {
   /**
    * @description The resolved visibility decision for this render pass.
@@ -87,6 +120,15 @@ export interface UIVisibilityProps {
    * @type {boolean}
    */
   hidden: boolean;
+  /**
+   * @description Dynamic value-driven conditions declared for the field.
+   * @summary Present when `@showWhen` or `@hiddenWhen` decorated the property.
+   * Not evaluated by the engine: a rendering engine reads it and re-evaluates the
+   * condition on value changes. A consumer combines it with `hidden` (static
+   * gates win; a dynamic condition can only hide further).
+   * @type {UIVisibilityWhen}
+   */
+  when?: UIVisibilityWhen;
 }
 
 /**
@@ -335,14 +377,24 @@ export type UILayoutPropMetadata = {
 };
 
 /**
- * @description Dismissal role returned by toast actions.
- * @summary Represents the role reported when a toast is closed, including the
- * default cancel role, custom roles, or an undefined result when no role is set.
- *
- * @typedef {('cancel' | string | undefined)} DecafToastRole
+ * @description Semantic action role derived from {@link ActionRoles}.
+ * @summary Keeps editor autocomplete for the known roles while allowing custom
+ * role strings where a consumer accepts them.
+ * @typeDef ActionRole
  * @memberOf module:ui-decorators
  */
-export type DecafToastRole = "cancel" | string | undefined;
+export type ActionRole = (typeof ActionRoles)[keyof typeof ActionRoles];
+
+/**
+ * @description Dismissal role returned by toast actions.
+ * @summary Represents the role reported when a toast is closed, including the
+ * known {@link ActionRole} values, custom roles, or an undefined result when no
+ * role is set.
+ *
+ * @typedef {ActionRole | (string & {}) | undefined} DecafToastRole
+ * @memberOf module:ui-decorators
+ */
+export type DecafToastRole = ActionRole | (string & {}) | undefined;
 
 export type UIMediaBreakPointsType =
   | UIMediaBreakPoints.SMALL
@@ -350,27 +402,206 @@ export type UIMediaBreakPointsType =
   | UIMediaBreakPoints.LARGE
   | UIMediaBreakPoints.XLARGE;
 
-export type DecafSpinnerOptions = {
-  cssClass?: string;
-  duration?: number;
-  message?: string;
-  [key: string]: any;
-};
+/**
+ * @description Screen anchor from which a toast enters.
+ * @typeDef DecafToastPosition
+ * @memberOf module:ui-decorators
+ */
+export type DecafToastPosition = "top" | "bottom" | "middle";
 
-export interface DecafModalOptions<T extends DecafComponent<Model>> {
-  component: T;
-  componentProps?: Partial<keyof DecafComponent<Model>> &
-    Record<string, unknown>;
-  [key: string]: unknown;
+/**
+ * @description Content arrangement supported by toast layouts.
+ * @typeDef DecafToastLayout
+ * @memberOf module:ui-decorators
+ */
+export type DecafToastLayout = "baseline" | "stacked";
+
+/**
+ * @description Action button rendered inside a toast.
+ * @summary Framework-neutral button contract: label, icon, handler, side, role,
+ * extra HTML attributes, color, fill and custom classes.
+ * @interface DecafToastButton
+ * @memberOf module:ui-decorators
+ */
+export interface DecafToastButton {
+  /** @description Visible button label. */
+  text?: string;
+  /** @description Optional icon name rendered before the label. */
+  icon?: string;
+  /** @description Click handler; returning `false` keeps the toast open. */
+  handler?: () => boolean | void | Promise<boolean | void>;
+  /** @description Side of the toast where the button is rendered. */
+  side?: "start" | "end";
+  /** @description Semantic role; `cancel` renders with neutral styling. */
+  role?: string;
+  /** @description Extra HTML attributes applied to the button element. */
+  htmlAttributes?: Record<string, unknown>;
+  /** @description Semantic color override for the action button. */
+  color?: string;
+  /** @description Visual fill treatment for the action button. */
+  fill?: string;
+  /** @description Custom classes applied to the action button. */
+  className?: string | string[];
 }
 
+/**
+ * @description Payload emitted by toast lifecycle events.
+ * @summary Carries optional event data and the role that caused the event.
+ * @template T - Type of the optional event data.
+ * @interface DecafToastEventDetail
+ * @memberOf module:ui-decorators
+ */
+export interface DecafToastEventDetail<T = unknown> {
+  /** @description Optional data associated with the event. */
+  data?: T;
+  /** @description Role that caused the event (for example `cancel`, `timeout`). */
+  role?: string;
+}
+
+/**
+ * @description Toast presentation options.
+ * @summary Framework-neutral toast contract. `duration` is in milliseconds and
+ * defaults to 3000 when omitted (`0` keeps the toast open); every field except
+ * `message` is optional. Dynamic `buttons` are not declared yet to keep existing
+ * consumers assignable.
+ * @interface DecafToastOptions
+ * @memberOf module:ui-decorators
+ */
 export type DecafToastOptions = {
+  /** @description Visible toast message. */
   message: string;
-  duration: 3000;
-  position: "top" | "bottom" | "middle";
+  /** @description Optional toast header. */
+  header?: string;
+  /** @description Semantic color driving the palette and default status icon. */
   color?: string;
-  [key: string]: any;
+  /** @description Auto-dismiss duration in milliseconds (default 3000; `0` keeps it open). */
+  duration?: number;
+  /** @description Screen anchor from which the toast enters. */
+  position?: DecafToastPosition;
+  /** @description Whether the enter/exit transitions run. */
+  animated?: boolean;
+  /** @description Custom classes applied to the toast surface. */
+  className?: string;
+  /** @description Icon overriding the color-derived one. */
+  icon?: string;
+  /** @description Content arrangement of the toast. */
+  layout?: DecafToastLayout;
+  /** @description Whether the toast surface renders translucent. */
+  translucent?: boolean;
 };
+
+/**
+ * @description Loading overlay options.
+ * @summary Framework-neutral loading-overlay contract. `duration` is in
+ * milliseconds (`0` keeps the overlay open); `spinner` names the spinner design
+ * or is `null` to render none; `cssClass` is the legacy alias for `className`.
+ * @interface DecafSpinnerOptions
+ * @memberOf module:ui-decorators
+ */
+export type DecafSpinnerOptions = {
+  /** @description Message shown in the overlay. */
+  message?: string;
+  /** @description Auto-dismiss duration in milliseconds (`0` keeps it open). */
+  duration?: number;
+  /** @description Whether the overlay renders a backdrop. */
+  showBackdrop?: boolean;
+  /** @description Whether clicking the backdrop dismisses the overlay. */
+  backdropDismiss?: boolean;
+  /** @description Whether the overlay surface renders translucent. */
+  translucent?: boolean;
+  /** @description Whether present/dismiss transitions run. */
+  animated?: boolean;
+  /** @description Whether the Escape key closes the overlay. */
+  keyboardClose?: boolean;
+  /** @description Spinner design name, or `null` to render no spinner. */
+  spinner?: string | null;
+  /** @description Color token applied to the spinner. */
+  spinnerColor?: string;
+  /** @description Custom class applied to the overlay surface. */
+  className?: string;
+  /** @description Legacy alias for `className`. */
+  cssClass?: string;
+  /** @description Stable identifier for the overlay. */
+  id?: string;
+  /** @description Extra HTML attributes applied to the overlay element. */
+  htmlAttributes?: Record<string, unknown>;
+  /** @description Stacking index used when multiple overlays are presented. */
+  overlayIndex?: number;
+};
+
+/**
+ * @description Payload emitted by loading overlay lifecycle events.
+ * @summary Carries optional dismissal data and the role that caused the event.
+ * @template T - Type of the optional event data.
+ * @interface DecafSpinnerEventDetail
+ * @memberOf module:ui-decorators
+ */
+export interface DecafSpinnerEventDetail<T = unknown> {
+  /** @description Optional data associated with the event. */
+  data?: T;
+  /** @description Role that caused the event (for example `backdrop`, `timeout`). */
+  role?: string;
+}
+
+/**
+ * @description Framework-neutral presentation options for a modal.
+ * @summary Subset of host modal presentation flags that both Angular and React
+ * integrations can map onto their own modal options.
+ * @interface DecafModalPresentationOptions
+ * @memberOf module:ui-decorators
+ */
+export interface DecafModalPresentationOptions {
+  /** @description Whether the modal renders a backdrop. */
+  showBackdrop?: boolean;
+  /** @description Whether clicking the backdrop dismisses the modal. */
+  backdropDismiss?: boolean;
+  /** @description Whether present/dismiss transitions run. */
+  animated?: boolean;
+  /** @description Whether the user can dismiss the modal. */
+  canDismiss?: boolean;
+  /** @description Whether focus is trapped inside the modal. */
+  focusTrap?: boolean;
+  /** @description Whether the Escape key closes the modal. */
+  keyboardClose?: boolean;
+  /** @description Custom class applied to the modal surface. */
+  className?: string;
+}
+
+/**
+ * @description Options for creating a modal from a component class/instance or tag.
+ * @summary Accepts a component instance, a component class or a registered `tag`,
+ * with per-component props and a neutral presentation subset. No open index
+ * signature: unknown top-level keys are rejected.
+ * @template T - Component type created by the modal.
+ * @interface DecafModalOptions
+ * @memberOf module:ui-decorators
+ */
+export interface DecafModalOptions<T extends DecafComponent<Model> = DecafComponent<Model>> {
+  /** @description Component instance or component class rendered by the modal. */
+  component?: T | (new (...args: any[]) => T);
+  /** @description Registered component tag rendered by the modal. */
+  tag?: string;
+  /** @description Per-component props keyed by the component's own fields. */
+  componentProps?: Partial<Record<keyof T, unknown>>;
+  /** @description Global values available to the modal content and handlers. */
+  globals?: Record<string, unknown>;
+  /** @description Framework-neutral presentation options. */
+  presentation?: DecafModalPresentationOptions;
+}
+
+/**
+ * @description Payload emitted by modal lifecycle events.
+ * @summary Carries optional data and the dismissal role (`confirm`, `cancel`, `close`).
+ * @template T - Type of the optional event data.
+ * @interface DecafModalEventDetail
+ * @memberOf module:ui-decorators
+ */
+export interface DecafModalEventDetail<T = unknown> {
+  /** @description Optional data associated with the event. */
+  data?: T;
+  /** @description Action role that dismissed the modal. */
+  role?: ActionRole;
+}
 
 /**
  * @description Interfaces for UI form components

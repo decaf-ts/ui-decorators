@@ -10,12 +10,14 @@ import {
   UILayoutPropMetadata,
   UIListPropMetadata,
   UIPropMetadata,
+  UIVisibilityCondition,
   UIVisibilityGateKind,
   UIVisibilityPredicate,
 } from "./types";
 import { OperationKeys } from "@decaf-ts/db-decorators";
 import { getUIAttributeKey } from "./utils";
 import { appendVisibilityGate } from "./visibility";
+import { RenderingError } from "./errors";
 
 let anonymousVisibilityGateId = 0;
 
@@ -62,6 +64,117 @@ export function visibleIf(
       appendVisibilityGate(target, ids[index], kind, predicateFn, propertyKey);
     });
   };
+}
+
+/**
+ * @description Validates a dynamic visibility condition declared by `@showWhen`/`@hiddenWhen`.
+ * @summary Requires a condition object with at least one of `equals`, `notEquals` or
+ * `predicate`; `equals`/`notEquals` require a controlling `field`, and `predicate` must be
+ * a function when present.
+ * @param {UIVisibilityCondition} condition - Condition to validate.
+ * @param {string} decorator - Decorator name used in the error message.
+ * @throws {RenderingError} When the condition shape is invalid.
+ * @function validateVisibilityCondition
+ * @private
+ */
+function validateVisibilityCondition(
+  condition: UIVisibilityCondition,
+  decorator: string
+): void {
+  if (!condition || typeof condition !== "object")
+    throw new RenderingError(`${decorator} requires a condition object`);
+  const hasEquals =
+    Object.prototype.hasOwnProperty.call(condition, "equals") &&
+    typeof condition.equals !== "undefined";
+  const hasNotEquals =
+    Object.prototype.hasOwnProperty.call(condition, "notEquals") &&
+    typeof condition.notEquals !== "undefined";
+  const hasPredicate = typeof condition.predicate === "function";
+  if (typeof condition.predicate !== "undefined" && !hasPredicate)
+    throw new RenderingError(`${decorator} predicate must be a function`);
+  if (!hasEquals && !hasNotEquals && !hasPredicate)
+    throw new RenderingError(
+      `${decorator} condition must declare equals, notEquals or predicate`
+    );
+  if (
+    typeof condition.field !== "undefined" &&
+    (typeof condition.field !== "string" || !condition.field.trim().length)
+  )
+    throw new RenderingError(`${decorator} field must be a non-empty string`);
+  if ((hasEquals || hasNotEquals) && typeof condition.field === "undefined")
+    throw new RenderingError(
+      `${decorator} equals/notEquals requires a controlling field`
+    );
+}
+
+function writeVisibilityCondition(
+  key: string,
+  decorator: string,
+  condition: UIVisibilityCondition
+) {
+  validateVisibilityCondition(condition, decorator);
+  return function visibilityCondition(target: any, propertyKey?: any) {
+    if (typeof propertyKey === "undefined")
+      throw new RenderingError(`${decorator} must decorate a property`);
+    return propMetadata(getUIAttributeKey(propertyKey, key), condition)(
+      target,
+      propertyKey
+    );
+  };
+}
+
+/**
+ * @description Shows a field only while a value-driven condition holds.
+ * @summary Declares a dynamic visibility condition stored under
+ * `ui.properties.<prop>.show-when` and exposed on engine output at
+ * `props.visibility.when.show`. `ui-decorators` does not evaluate the condition;
+ * a rendering engine re-evaluates it on value changes. Requires `@uielement` or
+ * `@uichild` on the same property (render throws otherwise, like the other gates).
+ * The condition is unambiguous: `equals`/`notEquals` compare `field`, while
+ * `predicate` receives the controlling field's value when `field` is set or the
+ * model value otherwise; every declared criterion is ANDed. Static operation
+ * gates and authored `hidden` remain authoritative; the condition can only hide
+ * further.
+ * @param {UIVisibilityCondition<T>} condition - Condition declaring when the field is shown.
+ * @return {Function} A property decorator function.
+ * @throws {RenderingError} When the condition shape is invalid or no property is decorated.
+ * @function showWhen
+ * @category Property Decorators
+ * @memberOf module:ui-decorators
+ */
+export function showWhen<T = unknown>(condition: UIVisibilityCondition<T>) {
+  return writeVisibilityCondition(
+    UIKeys.SHOW_WHEN,
+    "@showWhen",
+    condition as UIVisibilityCondition
+  );
+}
+
+/**
+ * @description Hides a field while a value-driven condition holds.
+ * @summary Declares a dynamic visibility condition stored under
+ * `ui.properties.<prop>.hidden-when` and exposed on engine output at
+ * `props.visibility.when.hidden`. `ui-decorators` does not evaluate the condition;
+ * a rendering engine re-evaluates it on value changes. Requires `@uielement` or
+ * `@uichild` on the same property (render throws otherwise, like the other gates).
+ * The condition is unambiguous: `equals`/`notEquals` compare `field`, while
+ * `predicate` receives the controlling field's value when `field` is set or the
+ * model value otherwise; every declared criterion is ANDed. Static operation
+ * gates and authored `hidden` remain authoritative; the condition can only hide
+ * further.
+ * @param {UIVisibilityCondition<T>} condition - Condition declaring when the field is hidden.
+ * @return {Function} A property decorator function.
+ * @throws {RenderingError} When the condition shape is invalid or no property is decorated.
+ * @function hiddenWhen
+ * @category Property Decorators
+ * @memberOf module:ui-decorators
+ */
+export function hiddenWhen<T = unknown>(condition: UIVisibilityCondition<T>) {
+  return writeVisibilityCondition(
+    UIKeys.HIDDEN_WHEN,
+    "@hiddenWhen",
+    condition as UIVisibilityCondition
+  );
 }
 
 /**
@@ -659,8 +772,10 @@ export function uipageprop(page: number = 1) {
  * This is used to attach event handlers to specific lifecycle events of a `DecafComponent`,
  * such as `render` | `initialize` | `handleClick` | `refresh`
  *
- * @param event - The name of the lifecycle event to bind the handler to.
- *                Must be one of the keys in `Pick<DecafComponent, 'render' | 'initialize'>`.
+ * @param event - The name of the event to bind the handler to. Accepts the
+ *                lifecycle event names (`render`, `initialize`, `handleClick`,
+ *                `refresh`) and output event names such as
+ *                `ComponentEventNames.Change` (`"ChangeEvent"`).
  * @param handler - The function to be executed when the specified event occurs.
  *
  * @returns A decorator function that applies the event-handler binding to the target object.
@@ -668,13 +783,16 @@ export function uipageprop(page: number = 1) {
  * @example
  * ```typescript
  * class MyComponent {
- *   @uion('render', () => console.log('Rendering...'))
+ *   @uion({
+ *     render: () => console.log('Rendering...'),
+ *     [ComponentEventNames.Change]: () => console.log('Changed'),
+ *   })
  *   someProperty: string;
  * }
  * ```
  */
 export function uion(
-  event: UIEventName,
+  event: UIEventName | (string & {}),
   handler: UIEventHandler
 ): (original: object, propertyKey?: string) => void;
 /**
@@ -694,7 +812,7 @@ export function uion(
  * @returns {any} The resulting value.
  */
 export function uion(
-  event: UIEventName | Record<string, UIEventHandler>,
+  event: UIEventName | string | Record<string, UIEventHandler>,
   handler?: UIEventHandler
 ) {
   return function uion(original: object, propertyKey?: string) {

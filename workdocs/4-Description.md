@@ -5,6 +5,7 @@ The UI Decorators library is an extension of `@decaf-ts/decorator-validation` an
 #### Core Functionality
 
 - **Model Rendering**: Extends the Model class with the ability to render itself as a UI component
+- **Dynamic Visibility Conditions**: `@showWhen` / `@hiddenWhen` declare value-driven visibility conditions exposed on engine output for host engines to re-evaluate
 - **Flexible Rendering Engine**: Provides an abstract RenderingEngine class that can be implemented for different UI frameworks
 - **Validation Integration**: Automatically applies validation rules from `@decaf-ts/decorator-validation` to UI elements
 - **CRUD Operation Support**: Controls element visibility and behavior based on the current CRUD operation (Create, Read, Update, Delete)
@@ -59,7 +60,8 @@ by graph node classes.
 - **`@hidden()`**: Authors visibility metadata that hides a property in all UI operations; the engine resolves it into `props.visibility.hidden`
 - **`@hideFor(...namespaces)` / `@showFor(...namespaces)` / `@renderIf(...namespaces)`**: Namespace-based hide/show gates
 - **`@visibleIf(predicate, options?)`**: Custom visibility gate evaluated with the render context (`operation`, `namespace`/`namespaces`, `globalProps`, `evaluateFlag`)
-- **`@uion(event, handler)` / `@uion(events)`**, **`@uionclick(handler)`**, **`@uionrender(handler)`**: Lifecycle/interaction event bindings on rendered fields
+- **`@showWhen(condition)` / `@hiddenWhen(condition)`**: Declare dynamic visibility conditions driven by another field's value or a predicate; the condition is exposed at `props.visibility.when` and not evaluated by this package
+- **`@uion(event, handler)` / `@uion(events)`**, **`@uionclick(handler)`**, **`@uionrender(handler)`**: Lifecycle/interaction event bindings on rendered fields; the single-key overload accepts lifecycle and output event names such as `ComponentEventNames.Change`
 - **`@uipage(config)`**: Declares a routed page on a class field under `ui.properties.<prop>.uipage`
 - **`@uiguard(config?, inheritKeys?, handler?)`**: Records route access keys, inheritance policy and optional guard callbacks under `ui.properties.<prop>.uiguard`
 - **`@uicanactivate(fn)` / `@uicanactivatechild(fn)` / `@uicanmatch(fn)` / `@uicandeactivate(fn)`**: Record one guard callback or guard class per route slot
@@ -89,7 +91,36 @@ public `CallbackRegistrySource` registries (a plain `CallbackRegistry` record or
 #### Constants and Input Parsing
 
 - **`ActionRoles`**: canonical action role identifiers; includes `close` alongside `cancel`, `confirm`, `submit`, `clear`, `back` and the CRUD operation keys
-- **`parseValueByType(type, value, fieldProps)`**: number parsing, `date` and `month` as `Date` (honoring `fieldProps.format`), `week` and `time` as escaped strings, arrays joined, objects JSON-stringified, strings HTML-escaped with the five-character `escapeHtml`
+- **`parseValueByType(type, value, fieldProps)`**: number parsing, `date` and `month` as `Date` (honoring `fieldProps.format`), date-only `yyyy-MM-dd` strings parsed as local midnight so they never shift a day, `week` and `time` as escaped strings, arrays joined, objects JSON-stringified, strings HTML-escaped with the five-character `escapeHtml`
+- **`formatByType(type, value, format?)`**: formats `date` values with `formatDate`; strings are parsed as local dates through the same date-only-safe parser, while `Date` and number inputs keep `new Date(value)`
+- **`RenderingEngine.translate`**: model-to-view maps model types to HTML input types; view-to-model maps `month` to `date`, `week` and `time` to `string`, `date`/`datetime-local` to `date`, `number` to `number`, `checkbox` to `boolean`, and text-like inputs to `string`
+
+#### Dynamic Visibility Conditions
+
+`@showWhen(condition)` and `@hiddenWhen(condition)` declare a condition on a property
+(`ui.properties.<prop>.show-when` / `.hidden-when`) and the engine exposes it at
+`props.visibility.when` (`{ show?: condition, hidden?: condition }`). This package does not evaluate
+the condition; a rendering engine re-evaluates it on value changes.
+
+Condition shape (`UIVisibilityCondition<T>`):
+
+- `{ field, equals?, notEquals?, predicate? }` — `equals`/`notEquals` compare the controlling
+  property's value; `predicate` receives the controlling field's value when `field` is set;
+- `{ predicate }` (no `field`) — predicate over the model value.
+
+Every declared criterion is ANDed; at least one of `equals`, `notEquals` or `predicate` is required.
+The property needs `@uielement` or `@uichild` (render throws otherwise, like the other gates).
+Precedence: static operation gates and authored `hidden` remain authoritative in
+`props.visibility.hidden`; a dynamic condition can only hide further and never un-hides a field
+hidden by operation/authored gates. `includeHidden` keeps its meaning (hidden fields remain in form
+participation) and is unaffected.
+
+#### Overlay and Service Contracts
+
+- **`ActionRoles` / `ActionRole`**: canonical action roles (`cancel`, `confirm`, `submit`, `clear`, `close`, `back`, CRUD keys) and the `ActionRole` union derived from them.
+- **`DecafToastOptions`, `DecafToastButton`, `DecafToastEventDetail`, `DecafToastRole`, `DecafToastPosition`, `DecafToastLayout`**: framework-neutral toast contract; `duration` is a number in milliseconds (default 3000), every field except `message` is optional, and unknown keys are rejected. `DecafToastButton` describes action buttons; `buttons` is not yet declared on `DecafToastOptions` to keep existing consumers assignable.
+- **`DecafSpinnerOptions`, `DecafSpinnerEventDetail`**: framework-neutral loading-overlay contract (`message`, `duration`, backdrop/translucency/animation flags, `spinner` name or `null`, colors, `className`/legacy `cssClass`, `id`, `htmlAttributes`, `overlayIndex`), with no open index signature. `IDecafSpinner.show` and `getOptions` use `DecafSpinnerOptions`.
+- **`DecafModalOptions`, `DecafModalPresentationOptions`, `DecafModalEventDetail`**: modal creation from a component class/instance or a `tag`, per-component `componentProps`, `globals` and a neutral presentation subset; dismiss events carry `data` and an `ActionRole` role.
 
 #### Rendering Engine
 

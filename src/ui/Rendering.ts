@@ -23,12 +23,14 @@ import {
   UIVisibilityGate,
   UIVisibilityProps,
   UIVisibilityResolution,
+  UIVisibilityWhen,
 } from "./types";
 import { RenderingError } from "./errors";
 import { formatByType, generateUIModelID } from "./utils";
 import {
   evaluateVisibility,
   getDecoratorVisibilityGates,
+  getVisibilityConditions,
   getVisibilityGates,
   hasHiddenMetadata,
   PROPERTY_VISIBILITY_GATES_KEY,
@@ -87,6 +89,8 @@ interface CompiledProperty {
   validation: Record<string, any> | undefined;
   /** @description Visibility gates declared for the property (decorator and explicit). */
   gates: UIVisibilityGate[];
+  /** @description Dynamic value-driven conditions declared by `@showWhen` / `@hiddenWhen`. */
+  conditions?: UIVisibilityWhen;
   /** @description Lazily resolved translated basic type cached for this metadata revision. */
   translatedType?: string;
 }
@@ -333,7 +337,13 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
         if (!(e instanceof NotFoundError)) throw e;
       }
       const explicitGates = getVisibilityGates(constructor, property);
-      if ((hasHiddenMetadata(constructor, property) || explicitGates.length) && !type)
+      const conditions = getVisibilityConditions(constructor, property);
+      if (
+        (hasHiddenMetadata(constructor, property) ||
+          explicitGates.length ||
+          conditions) &&
+        !type
+      )
         throw new RenderingError(
           `No @uielement or @uichild found in "${property}". A visibility gate requires a UI definition.`
         );
@@ -344,6 +354,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
           ...getDecoratorVisibilityGates(constructor, property),
           ...explicitGates,
         ],
+        ...(conditions ? { conditions } : {}),
         entries: Object.entries(decorators)
           .map(([k, v]) => ({ key: k, props: v }))
           .sort((a) =>
@@ -416,9 +427,12 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
         case HTML5InputTypes.CHECKBOX:
           return ReservedModels.BOOLEAN.name.toLowerCase();
         case HTML5InputTypes.DATE:
+        case HTML5InputTypes.MONTH:
         case HTML5InputTypes.DATETIME_LOCAL:
-        case HTML5InputTypes.TIME:
           return ReservedModels.DATE.name.toLowerCase();
+        case HTML5InputTypes.WEEK:
+        case HTML5InputTypes.TIME:
+          return ReservedModels.STRING.name.toLowerCase();
       }
     }
     return key;
@@ -871,7 +885,12 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                 ...(inheritProps?.props
                   ? cloneDefinitionValue(inheritProps.props)
                   : {}),
-                visibility: { hidden: resolvedHidden },
+                visibility: {
+                  hidden: resolvedHidden,
+                  ...(property.conditions
+                    ? { when: cloneDefinitionValue(property.conditions) }
+                    : {}),
+                },
               };
               // Authored `hidden` is an input, never part of engine output.
               delete (mergedProps as Record<string, unknown>)["hidden"];
@@ -946,6 +965,12 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                   (props as FieldProperties).hidden,
                   visibilityContext
                 );
+                const resolvedVisibility: UIVisibilityProps = property.conditions
+                  ? {
+                      ...elementVisibility,
+                      when: cloneDefinitionValue(property.conditions),
+                    }
+                  : elementVisibility;
                 // Authored `hidden` is resolved once into
                 // `visibility` and never emitted.
                 delete (props as Record<string, unknown>)["hidden"];
@@ -956,7 +981,7 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
                   // Keep the same `props` reference: the validation loop below
                   // (e.g. custom validators) writes into it.
                   props: Object.assign(props, {
-                    visibility: elementVisibility,
+                    visibility: resolvedVisibility,
                   }),
                 };
                 if (property.validation) {
@@ -1054,6 +1079,8 @@ export abstract class RenderingEngine<T = void, R = FieldDefinition<T>> {
               break;
             }
             case PROPERTY_VISIBILITY_GATES_KEY:
+            case UIKeys.SHOW_WHEN:
+            case UIKeys.HIDDEN_WHEN:
               break;
             default:
               throw new RenderingError(`Invalid key: ${dec.key}`);

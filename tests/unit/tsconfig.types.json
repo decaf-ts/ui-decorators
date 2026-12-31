@@ -8,5 +8,5 @@
     "sourceMap": false,
     "types": ["node", "jest"]
   },
-  "include": ["ui-visibility-types.test.ts"]
+  "include": ["ui-visibility-types.test.ts", "ui-contracts.test.ts"]
 }

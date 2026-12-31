@@ -1,3 +1,5 @@
+import type { DecafSpinnerOptions } from "../types";
+
 /**
  * @description Contract for loading overlay management in Decaf applications.
  * @summary Defines the public API for displaying, updating, and dismissing loading overlays
@@ -22,12 +24,12 @@ export interface IDecafSpinner {
    * @summary Creates and presents a loading overlay. If one is already visible,
    * updates the existing overlay instead of creating a new one.
    *
-   * @param {string | Record<string, any>} message - The message to display, or a full options object
-   * @param {Record<string, any>} [options] - Optional configuration for the loading overlay
+   * @param {string | DecafSpinnerOptions} message - The message to display, or a full options object
+   * @param {DecafSpinnerOptions} [options] - Optional configuration for the loading overlay
    * @returns {Promise<void>} Resolves when the loading overlay is displayed
    * @memberOf module:ui-decorators/ui/interfaces
    */
-  show(message: string | Record<string, any>, options?: Record<string, any>): Promise<void>;
+  show(message: string | DecafSpinnerOptions, options?: DecafSpinnerOptions): Promise<void>;
 
   /**
    * @description Updates the loading overlay message and optionally tracks progress.
@@ -56,12 +58,12 @@ export interface IDecafSpinner {
    * @summary Combines defaults with user-provided options. The {@link message} parameter
    * takes precedence over any message set in {@link options}.
    *
-   * @param {Record<string, any>} [options={}] - Custom loading options to merge
+   * @param {DecafSpinnerOptions} [options={}] - Custom loading options to merge
    * @param {string} [message] - Optional message override
-   * @returns {Promise<Record<string, any>>} The merged configuration object
+   * @returns {Promise<DecafSpinnerOptions>} The merged configuration object
    * @memberOf module:ui-decorators/ui/interfaces
    */
-  getOptions(options?: Record<string, any>, message?: string): Promise<Record<string, any>>;
+  getOptions(options?: DecafSpinnerOptions, message?: string): Promise<DecafSpinnerOptions>;
 
   /**
    * @description Retrieves the current loading message.

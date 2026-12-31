@@ -71,3 +71,24 @@ Problems:
 - Follow the JSDoc style of the neighbouring exported types.
 
 The agent that resolves this MUST move this file to `workdocs/ai/artifacts/.history/` in the same change that completes it; in a team-mode session the orchestrator's closing commit does it, after the reviewer approves.
+
+
+## Round 2 progress note (2026-12-31)
+
+Landed here:
+
+- `DecafToastOptions` has no open index signature, `duration?: number` (default 3000 documented),
+  optional `header`, `color`, `duration`, `position` (`DecafToastPosition`), `animated`,
+  `className`, `icon`, `layout` (`DecafToastLayout`), `translucent`; unknown keys are rejected.
+- `DecafToastButton`, `DecafToastEventDetail<T>`, `ActionRole` and the retyped
+  `DecafToastRole = ActionRole | (string & {}) | undefined` are exported.
+
+Still open (blocked by never-restrict):
+
+- `buttons?: (DecafToastButton | string)[]` on `DecafToastOptions`. Adding it as a declared
+  property makes `DecafToastOptions` unassignable to `for-angular` / `for-react`'s local
+  `ToastOptions` (`IToastButton[]` with narrower `color`/`fill`), breaking
+  `RgxToast`/`NgxToast implements IDecafToast` and `NgxRenderingEngine.getToast` override.
+  Verify with `npx tsc` probe: Variant with `buttons` fails TS2416; without it compiles.
+  Revisit after those consumers switch to `DecafToastButton` (alias) and drop their local
+  `ToastOptions`/`IToastButton`.

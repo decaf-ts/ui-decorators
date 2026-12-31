@@ -31,8 +31,40 @@ export function getUIAttributeKey(prop: string, key: string) {
 }
 
 /**
+ * @description Parses a date value into a `Date`, keeping date-only strings in local time.
+ * @summary A date-only `yyyy-MM-dd` string is parsed with the HTML5 date format through
+ * {@link parseDate} so it yields local midnight of that calendar day instead of the UTC
+ * instant `new Date(value)` would produce (which shifts a day in negative-offset time
+ * zones). Other strings are parsed with `format` when given, falling back to `new Date`.
+ * `Date` and number values keep the `new Date(value)` behaviour.
+ * @param {string | Date | number} value - The value to parse.
+ * @param {string} [format] - Optional date format used for non-HTML5 date strings.
+ * @return {Date} The parsed date.
+ * @function parseLocalDateValue
+ * @private
+ */
+function parseLocalDateValue(
+  value: string | Date | number,
+  format?: string
+): Date {
+  if (typeof value !== "string") return new Date(value);
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value))
+    return parseDate(HTML5DateFormat, value) as Date;
+  if (format) return parseDate(format, value) as Date;
+  return new Date(value);
+}
+
+/**
+ * @description Formats a value as a date string when the field type is `date`.
+ * @summary Returns an empty string for an empty value. Strings are parsed as local dates
+ * through {@link parseLocalDateValue} (date-only `yyyy-MM-dd` strings no longer shift a day
+ * in negative-offset time zones); `Date` and number inputs keep `new Date(value)`. Non-date
+ * types return the value unchanged.
+ * @param {any} type - Field type; only `UIKeys.DATE` is formatted.
+ * @param {any} value - Value to format.
+ * @param {...unknown} args - Optional first argument: date format string (defaults to `yyyy-MM-dd`).
+ * @return {FieldValue} The formatted date string, or the original value for other types.
  * @function formatByType
- *
  * @memberOf module:ui-decorators
  */
 export function formatByType(
@@ -43,7 +75,7 @@ export function formatByType(
   if (type === UIKeys.DATE) {
     if (!value) return "";
     const format: string = (args.shift() as string) || HTML5DateFormat;
-    return formatDate(new Date(value), format);
+    return formatDate(parseLocalDateValue(value, format), format);
   }
   return value;
 }
@@ -96,7 +128,7 @@ export function parseValueByType(
             : value
               ? format
                 ? parseDate(format, value as string)
-                : new Date(value as string | number | Date)
+                : parseLocalDateValue(value as string | Date | number)
               : undefined;
       }
       break;

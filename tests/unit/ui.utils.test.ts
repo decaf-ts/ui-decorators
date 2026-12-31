@@ -54,6 +54,24 @@ describe("UI Utils", () => {
       expect(formatByType(HTML5InputTypes.CHECKBOX, false)).toBe(false);
       expect(formatByType(HTML5InputTypes.CHECKBOX, true)).toBe(true);
     });
+
+    it("should format a date-only string on its own calendar day", () => {
+      expect(formatByType(UIKeys.DATE, "2026-12-07", "yyyy-MM-dd")).toBe(
+        "2026-12-07"
+      );
+      expect(formatByType(UIKeys.DATE, "2026-12-07")).toBe("2026-12-07");
+    });
+
+    it("should format a Date, a number and an empty value", () => {
+      const date = new Date(2026, 11, 7);
+      expect(formatByType(UIKeys.DATE, date, "yyyy-MM-dd")).toBe("2026-12-07");
+      const timestamp = new Date(2026, 11, 7).getTime();
+      expect(formatByType(UIKeys.DATE, timestamp, "yyyy-MM-dd")).toBe(
+        "2026-12-07"
+      );
+      expect(formatByType(UIKeys.DATE, "", "yyyy-MM-dd")).toBe("");
+      expect(formatByType(UIKeys.DATE, null, "yyyy-MM-dd")).toBe("");
+    });
   });
 
   describe("parseValueByType", () => {
@@ -146,6 +164,38 @@ describe("UI Utils", () => {
       expect(
         parseValueByType(HTML5InputTypes.TIME, "10:30", {} as FieldProperties)
       ).toBe("10:30");
+    });
+
+    it("should parse a date-only string as local midnight of that day", () => {
+      const result = parseValueByType(
+        HTML5InputTypes.DATE,
+        "2026-12-07",
+        {} as FieldProperties
+      ) as Date;
+      expect(result).toBeInstanceOf(Date);
+      expect(result.getFullYear()).toBe(2026);
+      expect(result.getMonth()).toBe(11);
+      expect(result.getDate()).toBe(7);
+    });
+
+    it("should keep Date and number inputs in the date branch", () => {
+      const date = new Date(2026, 11, 7);
+      expect(
+        (
+          parseValueByType(
+            HTML5InputTypes.DATE,
+            date as any,
+            {} as FieldProperties
+          ) as Date
+        ).getTime()
+      ).toBe(date.getTime());
+      const timestamp = new Date(2026, 11, 7).getTime();
+      const result = parseValueByType(
+        HTML5InputTypes.DATE,
+        timestamp,
+        {} as FieldProperties
+      );
+      expect((result as Date).getTime()).toBe(timestamp);
     });
 
     it("should HTML-escape week and time string values", () => {

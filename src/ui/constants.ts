@@ -107,6 +107,8 @@ export const UIKeys = {
   HIDE_FOR: "hide-for",
   SHOW_FOR: "show-for",
   RENDER_IF: "render-if",
+  SHOW_WHEN: "show-when",
+  HIDDEN_WHEN: "hidden-when",
   VISIBILITY_GATES: "ui.visibility-gates",
   FORMAT: "format",
   ORDER: "order",
@@ -393,7 +395,8 @@ export const LayoutGridGaps = {
  * @description Canonical action role identifiers for UI controls.
  * @summary Enumerates the semantic roles a button or action may represent so decorators and
  * renderers can attach consistent behaviors and styling (including CRUD verbs tied to
- * `OperationKeys`).
+ * `OperationKeys`). Includes `close` for dismiss/close actions.
+ * @property {string} close - Close action.
  * @const ActionRoles
  */
 export const ActionRoles = {

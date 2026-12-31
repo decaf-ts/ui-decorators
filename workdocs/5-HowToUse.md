@@ -255,6 +255,19 @@ resolved by the rendering engine once per render pass:
 - `@visibleIf(predicate, { id?, kind? })` registers a custom show/hide gate
   evaluated with the render context (`operation`, `namespace`/`namespaces`,
   `globalProps`, `evaluateFlag`).
+- `@showWhen(condition)` / `@hiddenWhen(condition)` declare a dynamic,
+  value-driven condition. This package does not evaluate it: the engine exposes
+  it at `props.visibility.when` (`{ show?, hidden? }`) so a rendering engine can
+  re-evaluate it on value changes. The condition is either
+  `{ field: "notify", equals: true }` / `{ field: "notify", notEquals: false }`
+  (compared against another property of the same model), a
+  `predicate: (value) => boolean` (receiving the controlling field's value when
+  `field` is set, or the model value otherwise), or a combination of both
+  (criteria are ANDed). The property needs `@uielement` or `@uichild`; render
+  throws otherwise. Static operation gates and authored `hidden` remain
+  authoritative in `props.visibility.hidden`: a dynamic condition can only hide
+  further, never un-hide a field hidden by an operation gate. `includeHidden`
+  keeps its meaning and passed through unchanged.
 
 ```typescript
 import { Model, ModelArg, model } from "@decaf-ts/decorator-validation";
@@ -314,7 +327,9 @@ Pass the active namespace through `globalProps.namespace` or
 `globalProps.operation`) when rendering.
 
 The decorators only author visibility metadata. The rendering engine resolves
-it once per render pass and publishes the result at `props.visibility.hidden`.
+static visibility once per render pass and publishes the result at
+`props.visibility.hidden`; `@showWhen`/`@hiddenWhen` conditions are exposed
+unevaluated at `props.visibility.when`.
 When you render a field definition -- for example inside a custom rendering
 engine subclass -- read that key. `toFieldDefinition` is `protected`, so call it
 from a subclass method (or use `RenderingEngine.render(model, ...args)` to get
@@ -491,9 +506,11 @@ export class Invoice extends Model {
 `@uiorder(order?)` sorts fields; use a number or `UIKeys.FIRST` /
 `UIKeys.LAST`. `@uihandlers(props?)` attaches class-level event handlers, while
 `@uion(event, handler)` / `@uion(events)` (and the `@uionclick` /
-`@uionrender` wrappers) attach per-property lifecycle handlers. `@uichild(clazz,
-tag, props?, isArray?, serialize?)` renders a nested model with an optional tag
-override.
+`@uionrender` wrappers) attach per-property handlers. Prefer the object form
+`@uion({ [ComponentEventNames.Change]: () => Handler })` when binding several
+events or output events; the single-key overload also accepts output event
+names such as `"ChangeEvent"`. `@uichild(clazz, tag, props?, isArray?,
+serialize?)` renders a nested model with an optional tag override.
 
 ### Route and guard decorators
 
@@ -739,22 +756,59 @@ constructed instance; its private `getOrBoot()` only constructs and calls
 constructor rather than an instance. `RenderingEngine.render(model, ...args)`
 routes to the engine named by `@renderedBy`, falling back to the current engine.
 
-### Input value parsing and action roles
+### Input value parsing, translation and action roles
 
 `parseValueByType(type, value, fieldProps)` turns a raw control value into the
 type validators expect:
 
 - `number` through `parseToNumber`;
 - `date` and `month` into a `Date` (using `fieldProps.format` with `parseDate`
-  when set); a blank `date`/`month` value throws `InternalError`;
+  when set); a date-only `yyyy-MM-dd` string is parsed as local midnight, so it
+  never shifts a day in negative-offset time zones; a blank `date`/`month`
+  value throws `InternalError`;
 - `week` and `time` as HTML-escaped strings (stripping nothing, so
   `2026-W01` and `10:30` pass the generic type validator);
 - arrays joined with commas, objects JSON-stringified, booleans kept, and other
   strings HTML-escaped through `escapeHtml` (which encodes `&`, `<`, `>`, `"` and `'`).
 
+`formatByType(type, value, format?)` formats `date` values with `formatDate`
+(default format `yyyy-MM-dd`). Strings are parsed as local dates with the same
+date-only-safe rule (`"2026-12-07"` stays `"2026-12-07"` in any time zone),
+while `Date` and number inputs keep `new Date(value)`. Non-date types return
+the value unchanged.
+
+`RenderingEngine.translate(key, toView)` maps between model and HTML input
+types. On the view-to-model side (`toView = false`), `month` maps to `date`,
+`week` and `time` map to `string`, `date`/`datetime-local` map to `date`,
+`number` to `number`, `checkbox` to `boolean`, and text-like inputs to `string`.
+
 `ActionRoles` exposes canonical action role identifiers for buttons and
 actions: `cancel`, `confirm`, `submit`, `clear`, `close`, `back`, plus the
-`OperationKeys.CREATE`, `READ`, `UPDATE` and `DELETE` values.
+`OperationKeys.CREATE`, `READ`, `UPDATE` and `DELETE` values. `ActionRole` is the
+union derived from them.
+
+### Overlay service contracts
+
+The rendering-engine service handles use framework-neutral option contracts
+exported from the package root:
+
+- `DecafToastOptions` (`message`, `header?`, `color?`, `duration?` in ms
+  defaulting to 3000, `position?`, `animated?`, `className?`, `icon?`, `layout?`,
+  `translucent?`), `DecafToastButton`, `DecafToastEventDetail<T>` and
+  `DecafToastRole` (a known `ActionRole` or custom string). Unknown keys are
+  rejected; `buttons` is not yet part of `DecafToastOptions`.
+- `DecafSpinnerOptions` (`message?`, `duration?`, `showBackdrop?`,
+  `backdropDismiss?`, `translucent?`, `animated?`, `keyboardClose?`,
+  `spinner?` as a name or `null`, `spinnerColor?`, `className?`, legacy
+  `cssClass?`, `id?`, `htmlAttributes?`, `overlayIndex?`) and
+  `DecafSpinnerEventDetail<T>`. `IDecafSpinner.show` and `getOptions` accept
+  and return `DecafSpinnerOptions`.
+- `DecafModalOptions<T>` creates a modal from a component class/instance or a
+  registered `tag`, with `componentProps?` typed by the component's own keys,
+  `globals?` and `presentation?: DecafModalPresentationOptions`
+  (`showBackdrop`, `backdropDismiss`, `animated`, `canDismiss`, `focusTrap`,
+  `keyboardClose`, `className`). `DecafModalEventDetail<T>` carries `data?` and
+  an `ActionRole` `role?`.
 
 ## Integration with Validation
 
