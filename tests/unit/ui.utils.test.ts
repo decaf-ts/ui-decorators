@@ -118,8 +118,8 @@ describe("UI Utils", () => {
         {} as FieldProperties
       );
       expect(result).toBeInstanceOf(Date);
-      expect((result as Date).getFullYear()).toBe(2026);
-      expect((result as Date).getMonth()).toBe(11);
+      expect((result as Date).getUTCFullYear()).toBe(2026);
+      expect((result as Date).getUTCMonth()).toBe(11);
     });
 
     it("should apply the field format when parsing a month value", () => {

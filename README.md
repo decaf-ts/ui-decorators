@@ -42,6 +42,8 @@ The UI Decorators library is an extension of `@decaf-ts/decorator-validation` an
 - **Validation Integration**: Automatically applies validation rules from `@decaf-ts/decorator-validation` to UI elements
 - **CRUD Operation Support**: Controls element visibility and behavior based on the current CRUD operation (Create, Read, Update, Delete)
 - **List Rendering**: Special support for rendering collections of models as lists with customizable item templates
+- **Route and Guard Decorators**: Framework-agnostic route declarations (`@uiroutes`, `@uipage`, `@uiguard` and the guard slot decorators) with typed metadata readers for host router integrations
+- **Component Base and Callback Helpers**: `DecafComponent` base class plus shared event/handler resolution helpers (`resolveEvent`, `resolveHandler`, `writeRegistry`, `runRenderHooks`)
 
 #### Entry Points
 
@@ -74,6 +76,7 @@ by graph node classes.
 - **`@uilayout(tag, colsMode?, rows?, props?)`**: Creates a layout container model with grid/flex configuration (applies `@uimodel` with layout metadata)
 - **`@uisteppedmodel(tag, pages?, paginated?, props?)`**: Creates a multi-page/stepped form model with optional pagination metadata (applies `@uimodel`)
 - **`@dashcomponent(tag?, dash?, props?)`**: Marks a model as a dashboard-selectable component and registers it in the dashboard registry (exported from the root)
+- **`@uiroutes(props?)`**: Marks a class as a route table and records `{ name, props }` under `ui.uiroutes`
 
 #### Property Decorators
 
@@ -90,6 +93,36 @@ by graph node classes.
 - **`@hideFor(...namespaces)` / `@showFor(...namespaces)` / `@renderIf(...namespaces)`**: Namespace-based hide/show gates
 - **`@visibleIf(predicate, options?)`**: Custom visibility gate evaluated with the render context (`operation`, `namespace`/`namespaces`, `globalProps`, `evaluateFlag`)
 - **`@uion(event, handler)` / `@uion(events)`**, **`@uionclick(handler)`**, **`@uionrender(handler)`**: Lifecycle/interaction event bindings on rendered fields
+- **`@uipage(config)`**: Declares a routed page on a class field under `ui.properties.<prop>.uipage`
+- **`@uiguard(config?, inheritKeys?, handler?)`**: Records route access keys, inheritance policy and optional guard callbacks under `ui.properties.<prop>.uiguard`
+- **`@uicanactivate(fn)` / `@uicanactivatechild(fn)` / `@uicanmatch(fn)` / `@uicandeactivate(fn)`**: Record one guard callback or guard class per route slot
+
+#### Route and Guard Metadata
+
+Route metadata keys and readers are framework-neutral and exported from the package root:
+
+- **`RouteKeys`**: `REFLECT`, `ROUTES` (`uiroutes`), `PAGE` (`uipage`), `GUARD` (`uiguard`)
+- **`RouteActivationHandlerKeys`**: `canActivate`, `canActivateChild`, `canMatch`, `canDeactivate` slot keys
+- **`DEFAULT_INHERIT_KEYS`**: default parent route keys inherited by child routes
+- **Readers**: `uiRoutesOf`, `uiRoutePropertiesOf`, `uiRouteDecorationOf`, `uiPageOf`, `uiPagesOf`, `uiGuardOf`, `uiCanActivateOf`, `uiCanActivateChildOf`, `uiCanMatchOf`, `uiCanDeactivateOf`
+- **Types**: `IUiPageConfig`, `IDcfUiRouteView`, `IUiRoutesMetadata`, `IUiGuardSlots`, `IUiPageEntry`, `UiPageProps`, `UiGuardHandler`, `UiGuardInheritance`, `UiGuardMetadata`, `ModelLoader`
+
+#### Component Base and Callback Helpers
+
+`DecafComponent` is the abstract base class for Decaf UI components. Its overridable fields are typed `any` so host
+framework subclasses (for example Angular directives backed by signals) can override them; `events` and `handlers` are
+public `CallbackRegistrySource` registries (a plain `CallbackRegistry` record or a callable source with `update`).
+`preview` remains a method. Shared helpers exported beside the class:
+
+- **`resolveEvent(key, fn)`**: invokes an event factory once; a class result resolves the member named like the key, an async factory resolves when awaited, otherwise the original function is kept
+- **`resolveHandler(key, fn)`**: instantiates a handler class and returns its member named like the key, falling back to `handle`; plain functions pass through
+- **`writeRegistry(registry, resolved)`**: merges callbacks into a plain record or a callable source through `update`
+- **`runRenderHooks(instance, name, value)`**: runs the `render` hooks of `handlers` then `events`
+
+#### Constants and Input Parsing
+
+- **`ActionRoles`**: canonical action role identifiers; includes `close` alongside `cancel`, `confirm`, `submit`, `clear`, `back` and the CRUD operation keys
+- **`parseValueByType(type, value, fieldProps)`**: number parsing, `date` and `month` as `Date` (honoring `fieldProps.format`), `week` and `time` as escaped strings, arrays joined, objects JSON-stringified, strings HTML-escaped with the five-character `escapeHtml`
 
 #### Rendering Engine
 
@@ -142,7 +175,7 @@ This integration ensures that UI components not only display data correctly but 
 
 | Import | Contents |
 | --- | --- |
-| `@decaf-ts/ui-decorators` | Model/UI decorators, `RenderingEngine`, visibility helpers, rendering-target interfaces, `DecafComponent`, dashboard `@dashcomponent` |
+| `@decaf-ts/ui-decorators` | Model/UI decorators, route and guard decorators, `RenderingEngine`, visibility helpers, rendering-target interfaces, `DecafComponent` and callback helpers, dashboard `@dashcomponent` |
 | `@decaf-ts/ui-decorators/user-requests` | Framework-agnostic User Request Resolution Engine (`@userRequest`, `UserRequestHandler`, `RenderingFacade`, `CancelledError`) |
 | `@decaf-ts/ui-decorators/plugin` | DOM-free plugin API (`definePlugin`, `defineBundle`, `@panel`, `@page`, `@flow`, `@theme`, `@locale`, `@generator`, `parsePluginManifest`) |
 
@@ -630,6 +663,156 @@ export class Invoice extends Model {
 tag, props?, isArray?, serialize?)` renders a nested model with an optional tag
 override.
 
+### Route and guard decorators
+
+The package exports framework-agnostic route decorators that record route
+declarations in a shared metadata layout, so a host router integration can
+transform them into its own route objects. Decorators are lowercase:
+`@uiroutes`, `@uipage`, `@uiguard`, `@uicanactivate`, `@uicanactivatechild`,
+`@uicanmatch`, and `@uicandeactivate`.
+
+```typescript
+import {
+  uiroutes,
+  uipage,
+  uiguard,
+  uicanactivate,
+  type IUiPageConfig,
+} from "@decaf-ts/ui-decorators";
+
+@uiroutes()
+class AppRoutes {
+  @uipage({ path: "categories", model: "CategoryModel" })
+  @uiguard({ roles: ["admin"], requires: "categories.manage" }, ["roles"])
+  @uicanactivate(appGuard)
+  categories!: unknown;
+}
+```
+
+`@uiroutes()` marks a class as a route table and records `{ name, props }`
+under `ui.uiroutes`. Each `@uipage(config)` marks one route property and
+records its configuration under `ui.properties.<prop>.uipage`; the field's
+reflected `design:type` is available through `Metadata.type`.
+
+Keys accepted by `@uipage`:
+
+- Consumed by the route transformation: `path`, `model`, `page`, `views`,
+  `list`, `crud`, `operation`, `modelId`, `handlers`, `showMenu`, `showHeader`,
+  `menu`, `children`.
+- Access keys, copied to the route: `blockOperations`, `requires`, `roles`,
+  `namespaces`.
+- Any other key is accepted by the type and dropped. Put application keys in
+  `@uiguard`.
+
+`@uipage` accepts the access keys only as a tolerance. `@uiguard` is the
+recommended form for access rules; when both decorators give the same key,
+`@uiguard` wins, `[]` included.
+
+#### `@uiguard(config?, inheritKeys?, handler?)`
+
+`@uiguard` stores application access keys, such as `roles`, `namespaces`,
+`requires`, `blockOperations`, and app-specific keys, unchanged under
+`ui.properties.<prop>.uiguard`. Roles remain the app's responsibility; the
+library does not interpret them.
+
+The optional third argument accepts a bare function or guard class (recorded
+as `canActivate`) or an `IUiGuardSlots` object with one or more guard callbacks
+or guard classes. A bare function or guard class is shorthand for
+`{ canActivate: handler }`. When `config` is omitted, callback metadata is
+recorded without guard configuration, so slot decorators can stack with
+`@uiguard(config)` on the same field.
+
+The `inheritKeys` argument controls build-time inheritance of parent route keys:
+
+- Omitted: `true`; inherit every eligible defined key from the parent route.
+- An array: add the named keys to that list. Arrays accumulate down the current
+  branch.
+- `true`: inherit every eligible defined key from the parent route.
+- `false`: reset before the route receives parent keys, then start an empty list
+  for descendants.
+
+Default inherited keys are `DEFAULT_INHERIT_KEYS`: `blockOperations`,
+`canActivate`, `canDeactivate`, `runGuardsAndResolvers`, and `requires`. The
+inheritance mode itself is never written to the route object.
+
+#### Guard callbacks — one decorator per slot
+
+Each slot decorator records its callback under its slot key by delegating to
+`@uiguard(undefined, true, { slot: fn })`:
+
+- `@uicanactivate(fn)` writes the `canActivate` slot.
+- `@uicanactivatechild(fn)` writes the `canActivateChild` slot.
+- `@uicanmatch(fn)` writes the `canMatch` slot.
+- `@uicandeactivate(fn)` writes the `canDeactivate` slot.
+
+Each slot decorator and `@uiguard`'s third argument also accept a guard class
+instead of a function. The guard callback types in this package are wide
+(`UiGuardHandler`); host frameworks narrow them to their own router guard
+signatures.
+
+#### Metadata readers and keys
+
+Route readers are exported alongside the decorators:
+
+- `uiRoutesOf(cls)` reads the `@uiroutes()` metadata.
+- `uiRoutePropertiesOf(cls)` lists decorated route properties in metadata order.
+- `uiRouteDecorationOf(cls, prop, key?)` reads the full decoration map or one key.
+- `uiPageOf`, `uiPagesOf`, `uiGuardOf` read page and guard configuration.
+- `uiCanActivateOf`, `uiCanActivateChildOf`, `uiCanMatchOf`,
+  `uiCanDeactivateOf` read the slot callbacks.
+
+Metadata layout:
+
+- Class: `ui.uiroutes` stores `{ name, props }`.
+- Property: `ui.properties.<property>.uipage` stores its route config.
+- Property: `ui.properties.<property>.uiguard` stores `{ props, inheritKeys }`
+  beside `uipage`.
+- Guard slots: `ui.properties.<property>.uicanactivate`,
+  `.uicanactivatechild`, `.uicanmatch`, and `.uicandeactivate` store their
+  callback separately.
+
+Property decorators write separate leaves beneath `ui.properties.<property>`;
+decorations accumulate without replacing each other. `RouteKeys`
+(`RouteKeys.REFLECT`, `ROUTES`, `PAGE`, `GUARD`) and
+`RouteActivationHandlerKeys` expose the key strings.
+
+`@uiroutes`, `@uipage`, and `@uiguard` are built on `@decaf-ts/decoration`, so
+other packages can extend them with `Decoration.for(...).extend(...).apply()`
+without editing route classes or changing the metadata layout.
+
+### Component base class and callback helpers
+
+`DecafComponent` is the abstract base class for Decaf UI components. Its
+overridable fields are typed `any` so host framework subclasses (for example
+Angular directives backed by signals) can override them; `events` and `handlers`
+are public `CallbackRegistrySource` registries. `preview` stays a method.
+
+A `CallbackRegistry` is `Record<string, UIFunctionLike>`. A
+`CallbackRegistrySource` is either a plain `CallbackRegistry` record or a
+callable returning one with an `update(fn)` method (a signal-like source):
+
+```typescript
+import { DecafComponent, type CallbackRegistrySource } from "@decaf-ts/ui-decorators";
+
+class MyComponent extends DecafComponent<any> {
+  // plain record or callable source with update()
+  override events: CallbackRegistrySource = {};
+}
+```
+
+The package also exports the helpers used by the base class:
+
+- `resolveEvent(key, fn)` — invokes the event factory once; a class result
+  resolves the member named like the key (a promise factory resolves when
+  awaited), otherwise the original function is kept.
+- `resolveHandler(key, fn)` — instantiates a handler class and returns its
+  member named like the key, falling back to `handle`; plain functions pass
+  through.
+- `writeRegistry(registry, resolved)` — merges resolved callbacks into a plain
+  record or into a callable source through `update`.
+- `runRenderHooks(instance, name, value)` — runs the `render` hooks of
+  `handlers` then `events`.
+
 ## Creating a Custom Rendering Engine
 
 Extend `RenderingEngine`. The base constructor registers the engine by flavour
@@ -723,6 +906,23 @@ constructed instance; its private `getOrBoot()` only constructs and calls
 `initialize()` (without awaiting it) when the cache/current entry is a
 constructor rather than an instance. `RenderingEngine.render(model, ...args)`
 routes to the engine named by `@renderedBy`, falling back to the current engine.
+
+### Input value parsing and action roles
+
+`parseValueByType(type, value, fieldProps)` turns a raw control value into the
+type validators expect:
+
+- `number` through `parseToNumber`;
+- `date` and `month` into a `Date` (using `fieldProps.format` with `parseDate`
+  when set); a blank `date`/`month` value throws `InternalError`;
+- `week` and `time` as HTML-escaped strings (stripping nothing, so
+  `2026-W01` and `10:30` pass the generic type validator);
+- arrays joined with commas, objects JSON-stringified, booleans kept, and other
+  strings HTML-escaped through `escapeHtml` (which encodes `&`, `<`, `>`, `"` and `'`).
+
+`ActionRoles` exposes canonical action role identifiers for buttons and
+actions: `cancel`, `confirm`, `submit`, `clear`, `close`, `back`, plus the
+`OperationKeys.CREATE`, `READ`, `UPDATE` and `DELETE` values.
 
 ## Integration with Validation
 

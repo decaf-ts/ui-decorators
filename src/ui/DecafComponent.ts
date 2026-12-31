@@ -15,17 +15,18 @@ import { isClassConstructor } from "./utils";
 export type CallbackRegistry = Record<string, UIFunctionLike>;
 
 /**
- * @description A registry as a component member holds it: the {@link CallbackRegistry} record, a
- * callable returning it (a signal-like source), or an updatable source.
- * @summary Subclasses may expose their registries through a signal; the base class accepts every
- * shape so the same parser writes into a plain record or a signal-backed registry.
+ * @description A registry as a component member holds it: the {@link CallbackRegistry} record or a
+ * callable returning it with an `update` method (a signal-like source).
+ * @summary Subclasses may expose their registries through a signal; the base class accepts both
+ * shapes so the same parser writes into a plain record or a signal-backed registry.
  * @typedef CallbackRegistrySource
  * @memberOf module:ui-decorators/ui
  */
 export type CallbackRegistrySource =
   | CallbackRegistry
-  | (() => CallbackRegistry)
-  | { update(fn: (value: CallbackRegistry) => CallbackRegistry): void };
+  | ((() => CallbackRegistry) & {
+      update(fn: (value: CallbackRegistry) => CallbackRegistry): void;
+    });
 
 /**
  * @description Resolves one event factory into its callback.

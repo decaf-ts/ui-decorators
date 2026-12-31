@@ -7,7 +7,7 @@
 
 | Import | Contents |
 | --- | --- |
-| `@decaf-ts/ui-decorators` | Model/UI decorators, `RenderingEngine`, visibility helpers, rendering-target interfaces, `DecafComponent`, dashboard `@dashcomponent` |
+| `@decaf-ts/ui-decorators` | Model/UI decorators, route and guard decorators, `RenderingEngine`, visibility helpers, rendering-target interfaces, `DecafComponent` and callback helpers, dashboard `@dashcomponent` |
 | `@decaf-ts/ui-decorators/user-requests` | Framework-agnostic User Request Resolution Engine (`@userRequest`, `UserRequestHandler`, `RenderingFacade`, `CancelledError`) |
 | `@decaf-ts/ui-decorators/plugin` | DOM-free plugin API (`definePlugin`, `defineBundle`, `@panel`, `@page`, `@flow`, `@theme`, `@locale`, `@generator`, `parsePluginManifest`) |
 
@@ -569,7 +569,7 @@ inheritance mode itself is never written to the route object.
 
 #### Guard callbacks — one decorator per slot
 
-Every callback becomes a one-element array; each slot decorator delegates to
+Each slot decorator records its callback under its slot key by delegating to
 `@uiguard(undefined, true, { slot: fn })`:
 
 - `@uicanactivate(fn)` writes the `canActivate` slot.
@@ -611,6 +611,39 @@ decorations accumulate without replacing each other. `RouteKeys`
 `@uiroutes`, `@uipage`, and `@uiguard` are built on `@decaf-ts/decoration`, so
 other packages can extend them with `Decoration.for(...).extend(...).apply()`
 without editing route classes or changing the metadata layout.
+
+### Component base class and callback helpers
+
+`DecafComponent` is the abstract base class for Decaf UI components. Its
+overridable fields are typed `any` so host framework subclasses (for example
+Angular directives backed by signals) can override them; `events` and `handlers`
+are public `CallbackRegistrySource` registries. `preview` stays a method.
+
+A `CallbackRegistry` is `Record<string, UIFunctionLike>`. A
+`CallbackRegistrySource` is either a plain `CallbackRegistry` record or a
+callable returning one with an `update(fn)` method (a signal-like source):
+
+```typescript
+import { DecafComponent, type CallbackRegistrySource } from "@decaf-ts/ui-decorators";
+
+class MyComponent extends DecafComponent<any> {
+  // plain record or callable source with update()
+  override events: CallbackRegistrySource = {};
+}
+```
+
+The package also exports the helpers used by the base class:
+
+- `resolveEvent(key, fn)` — invokes the event factory once; a class result
+  resolves the member named like the key (a promise factory resolves when
+  awaited), otherwise the original function is kept.
+- `resolveHandler(key, fn)` — instantiates a handler class and returns its
+  member named like the key, falling back to `handle`; plain functions pass
+  through.
+- `writeRegistry(registry, resolved)` — merges resolved callbacks into a plain
+  record or into a callable source through `update`.
+- `runRenderHooks(instance, name, value)` — runs the `render` hooks of
+  `handlers` then `events`.
 
 ## Creating a Custom Rendering Engine
 
@@ -705,6 +738,23 @@ constructed instance; its private `getOrBoot()` only constructs and calls
 `initialize()` (without awaiting it) when the cache/current entry is a
 constructor rather than an instance. `RenderingEngine.render(model, ...args)`
 routes to the engine named by `@renderedBy`, falling back to the current engine.
+
+### Input value parsing and action roles
+
+`parseValueByType(type, value, fieldProps)` turns a raw control value into the
+type validators expect:
+
+- `number` through `parseToNumber`;
+- `date` and `month` into a `Date` (using `fieldProps.format` with `parseDate`
+  when set); a blank `date`/`month` value throws `InternalError`;
+- `week` and `time` as HTML-escaped strings (stripping nothing, so
+  `2026-W01` and `10:30` pass the generic type validator);
+- arrays joined with commas, objects JSON-stringified, booleans kept, and other
+  strings HTML-escaped through `escapeHtml` (which encodes `&`, `<`, `>`, `"` and `'`).
+
+`ActionRoles` exposes canonical action role identifiers for buttons and
+actions: `cancel`, `confirm`, `submit`, `clear`, `close`, `back`, plus the
+`OperationKeys.CREATE`, `READ`, `UPDATE` and `DELETE` values.
 
 ## Integration with Validation
 
