@@ -48,6 +48,21 @@ export function formatByType(
   return value;
 }
 
+/**
+ * @description Parses a raw control value into the type the validators expect.
+ * @summary Converts `value` according to `type`: numbers through {@link parseToNumber}, `date`
+ * and `month` into a `Date` (using `fieldProps.format` when set), `week` and `time` as escaped
+ * strings, arrays joined with commas, objects JSON-stringified, booleans kept and strings
+ * HTML-escaped through {@link escapeHtml}. Any other type falls back to the default branch.
+ * Blank `date`/`month` values produce no result and throw.
+ * @param {string} type - The field type the value is parsed as.
+ * @param {FieldValue} value - The raw value read from the control.
+ * @param {FieldProperties} fieldProps - Field metadata; `format` selects the date parser.
+ * @return {FieldValue} The parsed value.
+ * @throws {InternalError} When the parser produces no result for the given type and value.
+ * @function parseValueByType
+ * @memberOf module:ui-decorators
+ */
 export function parseValueByType(
   type: string,
   value: FieldValue,
@@ -71,7 +86,8 @@ export function parseValueByType(
     case HTML5InputTypes.NUMBER:
       result = parseToNumber(value as string | number);
       break;
-    case HTML5InputTypes.DATE: {
+    case HTML5InputTypes.DATE:
+    case HTML5InputTypes.MONTH: {
       const format: string | undefined = fieldProps.format;
       if (value && `${value}`.trim().length) {
         result =
@@ -85,6 +101,13 @@ export function parseValueByType(
       }
       break;
     }
+    case HTML5InputTypes.WEEK:
+    case HTML5InputTypes.TIME:
+      result =
+        typeof value === ReservedModels.STRING.name.toLowerCase()
+          ? escapeHtml(value as string)
+          : value;
+      break;
     default:
       result =
         typeof value === ReservedModels.OBJECT.name.toLowerCase()

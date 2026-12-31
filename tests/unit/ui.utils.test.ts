@@ -110,6 +110,53 @@ describe("UI Utils", () => {
         parseValueByType("number", {} as any, {} as FieldProperties);
       }).toThrow(/Failed to parse value/);
     });
+
+    it("should parse a month value like a date", () => {
+      const result = parseValueByType(
+        HTML5InputTypes.MONTH,
+        "2026-12",
+        {} as FieldProperties
+      );
+      expect(result).toBeInstanceOf(Date);
+      expect((result as Date).getFullYear()).toBe(2026);
+      expect((result as Date).getMonth()).toBe(11);
+    });
+
+    it("should apply the field format when parsing a month value", () => {
+      const result = parseValueByType(HTML5InputTypes.MONTH, "2026-12", {
+        format: "yyyy-MM",
+      } as FieldProperties);
+      expect(result).toBeInstanceOf(Date);
+    });
+
+    it("should reject a blank month value like a blank date", () => {
+      expect(() =>
+        parseValueByType(HTML5InputTypes.MONTH, "", {} as FieldProperties)
+      ).toThrow(/Failed to parse value/);
+    });
+
+    it("should keep week and time values as strings", () => {
+      expect(
+        parseValueByType(
+          HTML5InputTypes.WEEK,
+          "2026-W01",
+          {} as FieldProperties
+        )
+      ).toBe("2026-W01");
+      expect(
+        parseValueByType(HTML5InputTypes.TIME, "10:30", {} as FieldProperties)
+      ).toBe("10:30");
+    });
+
+    it("should HTML-escape week and time string values", () => {
+      expect(
+        parseValueByType(
+          HTML5InputTypes.TIME,
+          '10:30"<',
+          {} as FieldProperties
+        )
+      ).toBe("10:30&quot;&lt;");
+    });
   });
 
   describe("parseToNumber", () => {
