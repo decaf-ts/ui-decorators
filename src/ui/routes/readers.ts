@@ -113,7 +113,7 @@ export function uiGuardOf(cls: Constructor<unknown>, prop: string): UiGuardMetad
  * @summary Looks up the callback using `RouteActivationHandlerKeys.canActivate`.
  * @param {Constructor<unknown>} cls - Class carrying route property metadata.
  * @param {string} prop - Decorated property name.
- * @return {IUiGuardSlots["canActivate"]} The callback or guard class, when recorded.
+ * @return {IUiGuardSlots.canActivate} The callback or guard class, when recorded.
  * @function uiCanActivateOf
  * @memberOf module:ui-decorators/ui
  */
@@ -127,7 +127,7 @@ export function uiCanActivateOf(cls: Constructor<unknown>, prop: string): IUiGua
  * @summary Looks up the callback using `RouteActivationHandlerKeys.canActivateChild`.
  * @param {Constructor<unknown>} cls - Class carrying route property metadata.
  * @param {string} prop - Decorated property name.
- * @return {IUiGuardSlots["canActivateChild"]} The callback or guard class, when recorded.
+ * @return {IUiGuardSlots.canActivateChild} The callback or guard class, when recorded.
  * @function uiCanActivateChildOf
  * @memberOf module:ui-decorators/ui
  */
@@ -144,7 +144,7 @@ export function uiCanActivateChildOf(
  * @summary Looks up the callback using `RouteActivationHandlerKeys.canMatch`.
  * @param {Constructor<unknown>} cls - Class carrying route property metadata.
  * @param {string} prop - Decorated property name.
- * @return {IUiGuardSlots["canMatch"]} The callback or guard class, when recorded.
+ * @return {IUiGuardSlots.canMatch} The callback or guard class, when recorded.
  * @function uiCanMatchOf
  * @memberOf module:ui-decorators/ui
  */
@@ -158,7 +158,7 @@ export function uiCanMatchOf(cls: Constructor<unknown>, prop: string): IUiGuardS
  * @summary Looks up the callback using `RouteActivationHandlerKeys.canDeactivate`.
  * @param {Constructor<unknown>} cls - Class carrying route property metadata.
  * @param {string} prop - Decorated property name.
- * @return {IUiGuardSlots["canDeactivate"]} The callback or guard class, when recorded.
+ * @return {IUiGuardSlots.canDeactivate} The callback or guard class, when recorded.
  * @function uiCanDeactivateOf
  * @memberOf module:ui-decorators/ui
  */

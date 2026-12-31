@@ -391,10 +391,10 @@ export type ActionRole = (typeof ActionRoles)[keyof typeof ActionRoles];
  * known {@link ActionRole} values, custom roles, or an undefined result when no
  * role is set.
  *
- * @typedef {ActionRole | (string & {}) | undefined} DecafToastRole
+ * @typedef {ActionRole | string | undefined} DecafToastRole
  * @memberOf module:ui-decorators
  */
-export type DecafToastRole = ActionRole | (string & {}) | undefined;
+export type DecafToastRole = ActionRole | string & {} | undefined;
 
 export type UIMediaBreakPointsType =
   | UIMediaBreakPoints.SMALL
@@ -576,13 +576,16 @@ export interface DecafModalPresentationOptions {
  * @interface DecafModalOptions
  * @memberOf module:ui-decorators
  */
+type DecafModalComponentType<T> = new (...args: any[]) => T;
+type DecafModalComponentProps<T> = Partial<Record<keyof T, unknown>>;
+
 export interface DecafModalOptions<T extends DecafComponent<Model> = DecafComponent<Model>> {
   /** @description Component instance or component class rendered by the modal. */
-  component?: T | (new (...args: any[]) => T);
+  component?: T | DecafModalComponentType<T>;
   /** @description Registered component tag rendered by the modal. */
   tag?: string;
   /** @description Per-component props keyed by the component's own fields. */
-  componentProps?: Partial<Record<keyof T, unknown>>;
+  componentProps?: DecafModalComponentProps<T>;
   /** @description Global values available to the modal content and handlers. */
   globals?: Record<string, unknown>;
   /** @description Framework-neutral presentation options. */

@@ -22,11 +22,13 @@ export type CallbackRegistry = Record<string, UIFunctionLike>;
  * @typedef CallbackRegistrySource
  * @memberOf module:ui-decorators/ui
  */
+type CallbackRegistryGetter = () => CallbackRegistry;
+
 export type CallbackRegistrySource =
   | CallbackRegistry
-  | ((() => CallbackRegistry) & {
+  | CallbackRegistryGetter & {
       update(fn: (value: CallbackRegistry) => CallbackRegistry): void;
-    });
+    };
 
 /**
  * @description Resolves one event factory into its callback.
