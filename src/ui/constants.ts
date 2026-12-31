@@ -140,6 +140,29 @@ export const UIKeys = {
 };
 
 /**
+ * @description Keys that identify each UI decorator for extension and composition.
+ * @summary Canonical decorator key names used by the decoration extension registry.
+ * Maps the public UI decorators to the metadata keys they register, allowing
+ * extensions and decorator wrappers to reference decorators without repeating
+ * string literals.
+ *
+ * @const UIDecoratorKeys
+ * @type {Object}
+ * @readonly
+ * @memberOf module:ui-decorators
+ */
+export const UIDecoratorKeys = {
+  VISIBLE_IF: "visibleIf",
+  HIDE_ON: "hideOn",
+  HIDE_FOR: "hideFor",
+  SHOW_FOR: "showFor",
+  RENDER_IF: "renderIf",
+  UI_ELEMENT: UIKeys.ELEMENT,
+  UI_PROP: UIKeys.PROP,
+  UI_CHILD: UIKeys.CHILD,
+} as const;
+
+/**
  * @description Mapping of input types to their corresponding validators
  * @summary Maps special input types to their validator classes
  * This constant maps input types like email, URL, date, and password to their

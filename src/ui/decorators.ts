@@ -1,5 +1,5 @@
-import { UIKeys } from "./constants";
-import { propMetadata } from "@decaf-ts/decoration";
+import { UIDecoratorKeys, UIKeys } from "./constants";
+import { Decoration, propMetadata } from "@decaf-ts/decoration";
 import {
   CrudOperationKeys,
   UIElementMetadata,
@@ -45,14 +45,7 @@ function writeVisibilityMetadata(
   );
 }
 
-/**
- * @description Marks a UI element as conditionally visible based on a predicate.
- * @summary Marks a UI element as conditionally visible based on a predicate.
- * @param {any} predicate - The predicate input.
- * @param {any} options - The options input.
- * @returns {any} The resulting value.
- */
-export function visibleIf(
+function visibleIfBase(
   predicate: UIVisibilityPredicate | UIVisibilityPredicate[],
   options: { id?: string; kind?: UIVisibilityGateKind } = {}
 ) {
@@ -64,6 +57,129 @@ export function visibleIf(
       appendVisibilityGate(target, ids[index], kind, predicateFn, propertyKey);
     });
   };
+}
+
+function hideOnBase(...operations: CrudOperationKeys[]) {
+  return function hideOn(target: any, propertyKey?: string | symbol) {
+    visibleIfBase(
+      ({ operation }) => !operation || !operations.includes(operation),
+      { id: `hideOn:${operations.join(",")}`, kind: "hide" }
+    )(target, propertyKey);
+    writeVisibilityMetadata(target, propertyKey, UIKeys.HIDDEN, operations);
+  };
+}
+
+function hideForBase(...namespaces: string[]) {
+  return function hideFor(target: any, propertyKey?: string | symbol) {
+    visibleIfBase(
+      ({ namespaces: active }) =>
+        !namespaces.some((namespace) => active.has(namespace)),
+      { id: `hideFor:${namespaces.join(",")}`, kind: "hide" }
+    )(target, propertyKey);
+    writeVisibilityMetadata(target, propertyKey, UIKeys.HIDE_FOR, namespaces);
+  };
+}
+
+function showForBase(...namespaces: string[]) {
+  return function showFor(target: any, propertyKey?: string | symbol) {
+    const predicate: UIVisibilityPredicate = namespaces.length
+      ? ({ namespaces: active }) =>
+          namespaces.some((namespace) => active.has(namespace))
+      : () => true;
+    visibleIfBase(predicate, {
+      id: namespaces.length ? `showFor:${namespaces.join(",")}` : "showFor:empty",
+      kind: "show",
+    })(target, propertyKey);
+    if (namespaces.length)
+      writeVisibilityMetadata(target, propertyKey, UIKeys.SHOW_FOR, namespaces);
+  };
+}
+
+function uielementBase(
+  tag: string | Record<string, any>,
+  props?: Record<string, any>,
+  serialize: boolean = false
+) {
+  return (original: any, propertyKey?: any) => {
+    if (typeof tag === "object") {
+      props = tag;
+      tag = "";
+    }
+    const metadata: UIElementMetadata = {
+      tag: tag as string,
+      serialize: serialize,
+      props: Object.assign({}, props || {}, {
+        name: propertyKey,
+      }),
+    };
+
+    return propMetadata(
+      getUIAttributeKey(propertyKey, UIKeys.ELEMENT),
+      metadata
+    )(original, propertyKey);
+  };
+}
+
+function uipropBase(
+  propName: string | undefined = undefined,
+  stringify: boolean = false
+) {
+  return (target: any, propertyKey?: any) => {
+    const metadata: UIPropMetadata = {
+      name: propName || propertyKey,
+      stringify: stringify,
+    };
+    propMetadata(getUIAttributeKey(propertyKey, UIKeys.PROP), metadata)(
+      target,
+      propertyKey
+    );
+  };
+}
+
+function uichildBase(
+  clazz: string,
+  tag: string,
+  props: Record<string, any> = {},
+  isArray: boolean = false,
+  serialize: boolean = false
+) {
+  return (target: any, propertyKey?: any) => {
+    const metadata: UIElementMetadata = {
+      tag: tag,
+      serialize: serialize,
+      props: Object.assign(
+        {},
+        props || {},
+        {
+          name: clazz || propertyKey,
+        },
+        isArray
+          ? { customTypes: [Array.name], multiple: true }
+          : { multiple: props?.multiple || false }
+      ),
+    };
+
+    propMetadata(getUIAttributeKey(propertyKey, UIKeys.CHILD), metadata)(
+      target,
+      propertyKey
+    );
+  };
+}
+
+/**
+ * @description Marks a UI element as conditionally visible based on a predicate.
+ * @summary Marks a UI element as conditionally visible based on a predicate.
+ * @param {any} predicate - The predicate input.
+ * @param {any} options - The options input.
+ * @returns {any} The resulting value.
+ */
+export function visibleIf(
+  predicate: UIVisibilityPredicate | UIVisibilityPredicate[],
+  options: { id?: string; kind?: UIVisibilityGateKind } = {}
+) {
+  return Decoration.for(UIDecoratorKeys.VISIBLE_IF)
+    .define({ decorator: visibleIfBase, args: [predicate, options] })
+    .apply();
 }
 
 /**
@@ -213,13 +329,9 @@ export function hiddenWhen<T = unknown>(condition: UIVisibilityCondition<T>) {
  *   RenderingEngine->>UI: Render or hide based on current operation
  */
 export function hideOn(...operations: CrudOperationKeys[]) {
-  return function hideOn(target: any, propertyKey?: string | symbol) {
-    visibleIf(
-      ({ operation }) => !operation || !operations.includes(operation),
-      { id: `hideOn:${operations.join(",")}`, kind: "hide" }
-    )(target, propertyKey);
-    writeVisibilityMetadata(target, propertyKey, UIKeys.HIDDEN, operations);
-  };
+  return Decoration.for(UIDecoratorKeys.HIDE_ON)
+    .define({ decorator: hideOnBase, args: operations })
+    .apply();
 }
 
 /**
@@ -227,14 +339,9 @@ export function hideOn(...operations: CrudOperationKeys[]) {
  * @summary Controls property visibility based on namespace membership.
  */
 export function hideFor(...namespaces: string[]) {
-  return function hideFor(target: any, propertyKey?: string | symbol) {
-    visibleIf(
-      ({ namespaces: active }) =>
-        !namespaces.some((namespace) => active.has(namespace)),
-      { id: `hideFor:${namespaces.join(",")}`, kind: "hide" }
-    )(target, propertyKey);
-    writeVisibilityMetadata(target, propertyKey, UIKeys.HIDE_FOR, namespaces);
-  };
+  return Decoration.for(UIDecoratorKeys.HIDE_FOR)
+    .define({ decorator: hideForBase, args: namespaces })
+    .apply();
 }
 
 /**
@@ -242,18 +349,9 @@ export function hideFor(...namespaces: string[]) {
  * @summary Namespace-aware counterpart to `hideFor`.
  */
 export function showFor(...namespaces: string[]) {
-  return function showFor(target: any, propertyKey?: string | symbol) {
-    const predicate: UIVisibilityPredicate = namespaces.length
-      ? ({ namespaces: active }) =>
-          namespaces.some((namespace) => active.has(namespace))
-      : () => true;
-    visibleIf(predicate, {
-      id: namespaces.length ? `showFor:${namespaces.join(",")}` : "showFor:empty",
-      kind: "show",
-    })(target, propertyKey);
-    if (namespaces.length)
-      writeVisibilityMetadata(target, propertyKey, UIKeys.SHOW_FOR, namespaces);
-  };
+  return Decoration.for(UIDecoratorKeys.SHOW_FOR)
+    .define({ decorator: showForBase, args: namespaces })
+    .apply();
 }
 
 /**
@@ -261,7 +359,9 @@ export function showFor(...namespaces: string[]) {
  * @summary Convenience alias for namespace-scoped visibility control.
  */
 export function renderIf(...namespaces: string[]) {
-  return showFor(...namespaces);
+  return Decoration.for(UIDecoratorKeys.RENDER_IF)
+    .define({ decorator: showForBase, args: namespaces })
+    .apply();
 }
 
 /**
@@ -395,24 +495,9 @@ export function uielement(
   props?: Record<string, any>,
   serialize: boolean = false
 ) {
-  return (original: any, propertyKey?: any) => {
-    if (typeof tag === "object") {
-      props = tag;
-      tag = "";
-    }
-    const metadata: UIElementMetadata = {
-      tag: tag as string,
-      serialize: serialize,
-      props: Object.assign({}, props || {}, {
-        name: propertyKey,
-      }),
-    };
-
-    return propMetadata(
-      getUIAttributeKey(propertyKey, UIKeys.ELEMENT),
-      metadata
-    )(original, propertyKey);
-  };
+  return Decoration.for(UIDecoratorKeys.UI_ELEMENT)
+    .define({ decorator: uielementBase, args: [tag, props, serialize] })
+    .apply();
 }
 
 /**
@@ -462,16 +547,9 @@ export function uiprop(
   propName: string | undefined = undefined,
   stringify: boolean = false
 ) {
-  return (target: any, propertyKey?: any) => {
-    const metadata: UIPropMetadata = {
-      name: propName || propertyKey,
-      stringify: stringify,
-    };
-    propMetadata(getUIAttributeKey(propertyKey, UIKeys.PROP), metadata)(
-      target,
-      propertyKey
-    );
-  };
+  return Decoration.for(UIDecoratorKeys.UI_PROP)
+    .define({ decorator: uipropBase, args: [propName, stringify] })
+    .apply();
 }
 
 /**
@@ -527,7 +605,6 @@ export function uiprop(
  *   Model->>RenderingEngine: Return prop name, stringify flag, and child tag override
  *   RenderingEngine->>Component: Pass property with specified name and render with overridden tag if nested
  */
-
 export function uichild(
   clazz: string,
   tag: string,
@@ -535,27 +612,12 @@ export function uichild(
   isArray: boolean = false,
   serialize: boolean = false
 ) {
-  return (target: any, propertyKey?: any) => {
-    const metadata: UIElementMetadata = {
-      tag: tag,
-      serialize: serialize,
-      props: Object.assign(
-        {},
-        props || {},
-        {
-          name: clazz || propertyKey,
-        },
-        isArray
-          ? { customTypes: [Array.name], multiple: true }
-          : { multiple: props?.multiple || false }
-      ),
-    };
-
-    propMetadata(getUIAttributeKey(propertyKey, UIKeys.CHILD), metadata)(
-      target,
-      propertyKey
-    );
-  };
+  return Decoration.for(UIDecoratorKeys.UI_CHILD)
+    .define({
+      decorator: uichildBase,
+      args: [clazz, tag, props, isArray, serialize],
+    })
+    .apply();
 }
 
 /**
