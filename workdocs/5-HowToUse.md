@@ -495,6 +495,123 @@ export class Invoice extends Model {
 tag, props?, isArray?, serialize?)` renders a nested model with an optional tag
 override.
 
+### Route and guard decorators
+
+The package exports framework-agnostic route decorators that record route
+declarations in a shared metadata layout, so a host router integration can
+transform them into its own route objects. Decorators are lowercase:
+`@uiroutes`, `@uipage`, `@uiguard`, `@uicanactivate`, `@uicanactivatechild`,
+`@uicanmatch`, and `@uicandeactivate`.
+
+```typescript
+import {
+  uiroutes,
+  uipage,
+  uiguard,
+  uicanactivate,
+  type IUiPageConfig,
+} from "@decaf-ts/ui-decorators";
+
+@uiroutes()
+class AppRoutes {
+  @uipage({ path: "categories", model: "CategoryModel" })
+  @uiguard({ roles: ["admin"], requires: "categories.manage" }, ["roles"])
+  @uicanactivate(appGuard)
+  categories!: unknown;
+}
+```
+
+`@uiroutes()` marks a class as a route table and records `{ name, props }`
+under `ui.uiroutes`. Each `@uipage(config)` marks one route property and
+records its configuration under `ui.properties.<prop>.uipage`; the field's
+reflected `design:type` is available through `Metadata.type`.
+
+Keys accepted by `@uipage`:
+
+- Consumed by the route transformation: `path`, `model`, `page`, `views`,
+  `list`, `crud`, `operation`, `modelId`, `handlers`, `showMenu`, `showHeader`,
+  `menu`, `children`.
+- Access keys, copied to the route: `blockOperations`, `requires`, `roles`,
+  `namespaces`.
+- Any other key is accepted by the type and dropped. Put application keys in
+  `@uiguard`.
+
+`@uipage` accepts the access keys only as a tolerance. `@uiguard` is the
+recommended form for access rules; when both decorators give the same key,
+`@uiguard` wins, `[]` included.
+
+#### `@uiguard(config?, inheritKeys?, handler?)`
+
+`@uiguard` stores application access keys, such as `roles`, `namespaces`,
+`requires`, `blockOperations`, and app-specific keys, unchanged under
+`ui.properties.<prop>.uiguard`. Roles remain the app's responsibility; the
+library does not interpret them.
+
+The optional third argument accepts a bare function or guard class (recorded
+as `canActivate`) or an `IUiGuardSlots` object with one or more guard callbacks
+or guard classes. A bare function or guard class is shorthand for
+`{ canActivate: handler }`. When `config` is omitted, callback metadata is
+recorded without guard configuration, so slot decorators can stack with
+`@uiguard(config)` on the same field.
+
+The `inheritKeys` argument controls build-time inheritance of parent route keys:
+
+- Omitted: `true`; inherit every eligible defined key from the parent route.
+- An array: add the named keys to that list. Arrays accumulate down the current
+  branch.
+- `true`: inherit every eligible defined key from the parent route.
+- `false`: reset before the route receives parent keys, then start an empty list
+  for descendants.
+
+Default inherited keys are `DEFAULT_INHERIT_KEYS`: `blockOperations`,
+`canActivate`, `canDeactivate`, `runGuardsAndResolvers`, and `requires`. The
+inheritance mode itself is never written to the route object.
+
+#### Guard callbacks — one decorator per slot
+
+Every callback becomes a one-element array; each slot decorator delegates to
+`@uiguard(undefined, true, { slot: fn })`:
+
+- `@uicanactivate(fn)` writes the `canActivate` slot.
+- `@uicanactivatechild(fn)` writes the `canActivateChild` slot.
+- `@uicanmatch(fn)` writes the `canMatch` slot.
+- `@uicandeactivate(fn)` writes the `canDeactivate` slot.
+
+Each slot decorator and `@uiguard`'s third argument also accept a guard class
+instead of a function. The guard callback types in this package are wide
+(`UiGuardHandler`); host frameworks narrow them to their own router guard
+signatures.
+
+#### Metadata readers and keys
+
+Route readers are exported alongside the decorators:
+
+- `uiRoutesOf(cls)` reads the `@uiroutes()` metadata.
+- `uiRoutePropertiesOf(cls)` lists decorated route properties in metadata order.
+- `uiRouteDecorationOf(cls, prop, key?)` reads the full decoration map or one key.
+- `uiPageOf`, `uiPagesOf`, `uiGuardOf` read page and guard configuration.
+- `uiCanActivateOf`, `uiCanActivateChildOf`, `uiCanMatchOf`,
+  `uiCanDeactivateOf` read the slot callbacks.
+
+Metadata layout:
+
+- Class: `ui.uiroutes` stores `{ name, props }`.
+- Property: `ui.properties.<property>.uipage` stores its route config.
+- Property: `ui.properties.<property>.uiguard` stores `{ props, inheritKeys }`
+  beside `uipage`.
+- Guard slots: `ui.properties.<property>.uicanactivate`,
+  `.uicanactivatechild`, `.uicanmatch`, and `.uicandeactivate` store their
+  callback separately.
+
+Property decorators write separate leaves beneath `ui.properties.<property>`;
+decorations accumulate without replacing each other. `RouteKeys`
+(`RouteKeys.REFLECT`, `ROUTES`, `PAGE`, `GUARD`) and
+`RouteActivationHandlerKeys` expose the key strings.
+
+`@uiroutes`, `@uipage`, and `@uiguard` are built on `@decaf-ts/decoration`, so
+other packages can extend them with `Decoration.for(...).extend(...).apply()`
+without editing route classes or changing the metadata layout.
+
 ## Creating a Custom Rendering Engine
 
 Extend `RenderingEngine`. The base constructor registers the engine by flavour
